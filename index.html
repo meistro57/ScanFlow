@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ScanFlow</title>
+<meta name="claude:search" content="A 3D viewer that merges a structural steel model (IFC, glTF, OBJ, STL) with a laser-scan point cloud (E57, LAS, LAZ, PLY, PTS, XYZ) in one navigable scene. A person drops in both files, lines the scan up to the steel, walks through, measures in feet and inches, cuts sections and colors the scan by distance from the steel. Dark 3D viewport with a control panel; BIM and point cloud overlay viewer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#171b1c);--ink:light-dark(#15191a,#eef1f0);--soft:light-dark(#566063,#a3adae);--line:light-dark(#d5dadb,#343b3d);--field:light-dark(#eef1f1,#232a2b);--red:light-dark(#a5341f,#e2694f);--on:light-dark(#fff,#1a0d0a);--view:#23292b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.45 Barlow,system-ui,sans-serif;display:grid;grid-template-columns:340px minmax(0,1fr);overflow:hidden}
+h1,h2,summary{font-family:"Barlow Semi Condensed",Barlow,sans-serif;line-height:1.1;margin:0}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:40px;border:1px solid var(--line);background:var(--field);border-radius:4px;padding:0 12px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}button:disabled{opacity:.45;cursor:default}
+button.go,button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:var(--on)}
+:focus-visible{outline:3px solid light-dark(#1769aa,#7cc4ff);outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--red);height:28px;margin:0}input[type=checkbox]{width:18px;height:18px;accent-color:var(--red);margin:0;flex:none}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#panel{overflow-y:auto;padding:0 18px 28px;border-inline-end:1px solid var(--line)}
+claude-header{display:flex;align-items:center;gap:8px;padding:14px 0;min-height:64px}h1{font-size:32px;font-weight:700;flex:1}
+.slot{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
+.slot h2{font-size:19px}.slot p,.note{margin:0;color:var(--soft);font-size:14px}.slot p b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>button{flex:1 1 auto}.row label{display:flex;gap:8px;align-items:center;min-height:32px}
+.row>select{flex:1}
+progress{width:100%;height:8px;accent-color:var(--red)}
+.err{color:var(--red)!important;font-weight:600}
+details{border-top:1px solid var(--line)}summary{font-size:19px;font-weight:600;padding:14px 0;cursor:pointer}
+.body{display:grid;gap:10px;padding-bottom:16px}
+.pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pad button{padding:0 4px}
+.f{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 10px;align-items:center}
+#types label{display:flex;gap:10px;align-items:center;min-height:32px}#types span{flex:1;overflow-wrap:anywhere}#types i{font-style:normal;color:var(--soft)}
+.picks{margin:0;padding-inline-start:22px;font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:6px;background:var(--c);vertical-align:-1px}
+dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:4px 12px;font-size:14px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+</style>
+<div id="panel">
+  <claude-header><h1>ScanFlow</h1></claude-header>
+
+  <section class="slot" id="slotM"><h2>Steel model</h2><p id="infoM">No model loaded.</p>
+    <progress id="progM" max="1" value="0" hidden></progress>
+    <div class="row"><button id="openM" class="go">Open model</button><button id="clearM">Remove</button></div>
+    <div class="f" id="unitRowM" hidden><label for="unitM">File units</label><select id="unitM"></select></div>
+    <p>IFC2x3 or IFC4 from Advance Steel. Also GLB, OBJ, STL.</p></section>
+
+  <section class="slot" id="slotC"><h2>Point cloud</h2><p id="infoC">No scan loaded.</p>
+    <progress id="progC" max="1" value="0" hidden></progress>
+    <div class="row"><button id="openC" class="go">Open scan</button><button id="clearC">Remove</button></div>
+    <div class="f"><label for="unitC">File units</label><select id="unitC"></select>
+      <label for="budget">Keep up to</label><select id="budget"><option value="2e6">2 million points</option><option value="5e6" selected>5 million points</option><option value="1.5e7">15 million points</option><option value="3e7">30 million points</option></select></div>
+    <p>E57, LAS, LAZ, PLY, PTS, XYZ. Files stay on this computer.</p></section>
+  <input type="file" id="fileM" accept=".ifc,.glb,.gltf,.obj,.stl" hidden>
+  <input type="file" id="fileC" accept=".e57,.las,.laz,.ply,.pts,.xyz,.txt,.csv,.asc" multiple hidden>
+
+  <details open id="dAlign"><summary>Line up</summary><div class="body">
+    <p class="note">Match faces: pick a flat face on the steel, then the same face on the scan. Three faces pointing different ways, such as a top, a side and an end, lock it in all three directions.</p>
+    <div class="row"><button id="faces">Match faces</button></div>
+    <ol id="faceList" class="picks"></ol>
+    <p class="note" id="locked" role="status"></p>
+    <div class="row"><button id="solveF" class="go" disabled>Line up from faces</button><button id="clearFaces">Clear</button></div>
+    <p class="note" id="alignNote">Or match points for a rough start. Two pairs is enough when the scan is level; use three or four, spread wide.</p>
+    <div class="row"><button id="pick">Pick matching points</button></div>
+    <ol id="pairs" class="picks"></ol>
+    <div class="row"><button id="solve" class="go" disabled>Line up from pairs</button><button id="clearPairs">Clear</button></div>
+    <div class="row"><label><input type="checkbox" id="plumb" checked>Keep scan level (turn and slide only)</label></div>
+    <div class="f"><label for="reach">Search within</label><select id="reach"><option value="2">2"</option><option value="6" selected>6"</option><option value="12">1'-0</option><option value="24">2'-0</option></select></div>
+    <div class="row"><button id="fine">Fine fit to steel</button></div>
+    <p class="note" id="fitNote" role="status"></p>
+    <div class="f"><label for="step">Nudge by</label><select id="step"><option value=".0625">1/16"</option><option value=".25">1/4"</option><option value="1" selected>1"</option><option value="12">1'-0</option><option value="120">10'-0</option></select></div>
+    <div class="pad" id="nudge"></div>
+    <div class="row"><button id="undo" disabled>Undo move</button><button id="center">Center on steel</button></div>
+    <div class="row"><button id="saveA">Save alignment</button><button id="loadA">Load</button><input type="file" id="fileA" accept=".json" hidden></div>
+  </div></details>
+
+  <details open><summary>Appearance</summary><div class="body">
+    <div class="f"><label for="mode">Scan color</label><select id="mode"><option value="0">Scan photo color</option><option value="1">Intensity</option><option value="2">Height</option><option value="3">Distance from steel</option></select></div>
+    <div id="devBox" hidden class="body" style="padding:0">
+      <div class="f"><label for="tol">Tolerance</label><select id="tol"><option value=".125">1/8"</option><option value=".25">1/4"</option><option value=".5" selected>1/2"</option><option value="1">1"</option></select></div>
+      <div class="key"><span style="--c:#2fb58a">Within</span><span style="--c:#f5cf3d">Up to 2x</span><span style="--c:#ef4a35">Over 2x</span><span style="--c:#6f787a">Not near steel</span></div>
+      <p class="note" id="devNote" role="status"></p><div class="row"><button id="runDev">Check distances</button></div></div>
+    <div class="f"><label for="psize">Point size</label><input type="range" id="psize" min="1" max="24" value="7">
+      <label for="opacity">Steel opacity</label><input type="range" id="opacity" min="5" max="100" value="100"></div>
+    <div class="row"><label><input type="checkbox" id="showM" checked>Steel</label><label><input type="checkbox" id="showC" checked>Scan</label><label><input type="checkbox" id="showE" checked>Edges</label><label><input type="checkbox" id="primer">Primer red</label></div>
+  </div></details>
+
+  <details><summary>Section box</summary><div class="body" id="section"></div></details>
+  <details><summary>Steel by type</summary><div class="body" id="types"><p class="note">Load a model to list its parts.</p></div></details>
+  <details open id="dSel"><summary>Selected part</summary><div class="body"><dl id="sel"></dl><p class="note" id="selNote">Click a piece of steel.</p></div></details>
+</div>
+
+<style>
+#stage{position:relative;background:var(--view);color:#eef1f0;overflow:hidden;touch-action:none}
+#stage canvas{display:block;outline-offset:-3px}
+#bar{position:absolute;inset:auto 0 0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:12px;pointer-events:none}
+#bar button{pointer-events:auto;background:#101415;border-color:#4a5356;color:#eef1f0;min-height:44px}#bar button[aria-pressed=true]{background:#e2694f;border-color:#e2694f;color:#1a0d0a}
+#bar i{width:10px}
+#tip{position:absolute;inset:12px auto auto 12px;max-width:min(560px,calc(100% - 24px));background:#101415;padding:8px 12px;border-radius:4px;margin:0}
+#tags b{position:absolute;left:0;top:0;background:#fff;color:#15191a;font-weight:600;font-size:14px;padding:2px 7px;border-radius:3px;white-space:nowrap;pointer-events:none}
+#drop{position:absolute;inset:12px;border:3px dashed #eef1f0;background:#101415dd;display:grid;place-items:center;font-size:24px;text-align:center;padding:16px;pointer-events:none}
+@media(max-width:760px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:58% 42%}#stage{order:-1}#panel{border:0}#bar{gap:4px;padding:6px}#bar i{display:none}#bar button{padding:0 10px}}
+</style>
+<main id="stage">
+  <p id="tip" role="status">Loading the 3D view…</p>
+  <div id="tags"></div>
+  <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
+  <div id="drop" hidden>Drop the steel model and the scan here</div>
+</main>
+
+<!-- ============================ WORKER: file reading ============================ -->
+<script type="text/x-worker" id="workerSource">
+const CDN = 'https://cdn.jsdelivr.net/npm/';
+const progress = (f, msg) => postMessage({ t: 'progress', f, msg });
+// The WebAssembly engines arrive as bytes; hand them over instead of fetching.
+function serveWasm(bytes) {
+  self.fetch = async () => new Response(bytes, { headers: { 'Content-Type': 'application/wasm' } });
+}
+
+/* ---------- IFC ---------- */
+let api, model;
+async function loadIfc(file, wasm) {
+  serveWasm(wasm);
+  progress(0.03, 'Starting the IFC reader');
+  importScripts(CDN + 'web-ifc@0.0.81/web-ifc-api-iife.js');
+  api = new WebIFC.IfcAPI();
+  await api.Init(p => 'https://engine.invalid/' + p, true);
+  progress(0.1, 'Reading the file');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  model = api.OpenModel(bytes, { COORDINATE_TO_ORIGIN: false, CIRCLE_SEGMENTS: 16 });
+  if (model < 0) throw Error('This does not read as an IFC file.');
+  const schema = api.GetModelSchema(model);
+  const classes = new Map(), cache = new Map(), elems = {};
+  let origin = null, done = 0;
+  const total = api.GetLineIDsWithType(model, WebIFC.IFCPRODUCT, true).size() || 1;
+  api.StreamAllMeshes(model, mesh => {
+    if (++done % 100 === 0) progress(0.15 + 0.75 * Math.min(1, done / total), 'Building steel, ' + done.toLocaleString() + ' parts');
+    const id = mesh.expressID, type = api.GetNameFromTypeCode(api.GetLineType(model, id));
+    if (/space|opening|grid|annotation/i.test(type)) return;
+    let c = classes.get(type);
+    if (!c) classes.set(type, c = { name: type, parts: [], v: 0, i: 0, ranges: [] });
+    const v0 = c.v;
+    for (let g = 0; g < mesh.geometries.size(); g++) {
+      const pg = mesh.geometries.get(g);
+      if (pg.geomType) continue; // wireframe or loose points
+      let geo = cache.get(pg.geometryExpressID);
+      if (!geo) {
+        const raw = api.GetGeometry(model, pg.geometryExpressID);
+        geo = { v: api.GetVertexArray(raw.GetVertexData(), raw.GetVertexDataSize()).slice(), i: api.GetIndexArray(raw.GetIndexData(), raw.GetIndexDataSize()).slice() };
+        raw.delete();
+        cache.set(pg.geometryExpressID, geo);
+      }
+      if (!geo.i.length) continue;
+      const m = pg.flatTransformation, n = geo.v.length / 6, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Uint8Array(n * 4), I = new Uint32Array(geo.i.length);
+      const col = pg.hasColor === false ? [142, 152, 157] : [pg.color.x, pg.color.y, pg.color.z].map(k => Math.round(k * 255)); // no color in the file: plain steel gray
+      for (let k = 0; k < n; k++) {
+        const x = geo.v[k * 6], y = geo.v[k * 6 + 1], z = geo.v[k * 6 + 2], a = geo.v[k * 6 + 3], b = geo.v[k * 6 + 4], d = geo.v[k * 6 + 5];
+        // web-ifc answers in meters with Y up; turn it back to Z up
+        const X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = -(m[2] * x + m[6] * y + m[10] * z + m[14]), Z = m[1] * x + m[5] * y + m[9] * z + m[13];
+        if (!origin) origin = [Math.round(X), Math.round(Y), Math.round(Z)];
+        P[k * 3] = X - origin[0]; P[k * 3 + 1] = Y - origin[1]; P[k * 3 + 2] = Z - origin[2];
+        const nx = m[0] * a + m[4] * b + m[8] * d, ny = -(m[2] * a + m[6] * b + m[10] * d), nz = m[1] * a + m[5] * b + m[9] * d, l = Math.hypot(nx, ny, nz) || 1;
+        N[k * 3] = nx / l; N[k * 3 + 1] = ny / l; N[k * 3 + 2] = nz / l;
+        C[k * 4] = col[0]; C[k * 4 + 1] = col[1]; C[k * 4 + 2] = col[2]; C[k * 4 + 3] = 255;
+      }
+      for (let k = 0; k < I.length; k++) I[k] = geo.i[k] + c.v;
+      c.parts.push([P, N, C, I]); c.v += n; c.i += I.length;
+    }
+    if (c.v === v0) return;
+    c.ranges.push([id, v0]);
+    const line = api.GetLine(model, id), s = k => line[k] && line[k].value != null ? String(line[k].value) : '';
+    elems[id] = { type, name: s('Name'), kind: s('ObjectType'), tag: s('Tag'), about: s('Description'), guid: s('GlobalId') };
+  });
+  progress(0.93, 'Packing');
+  const out = [...classes.values()].filter(c => c.v).map(c => {
+    const r = { name: c.name, pos: new Float32Array(c.v * 3), nor: new Float32Array(c.v * 3), col: new Uint8Array(c.v * 4), idx: new Uint32Array(c.i), ranges: c.ranges };
+    let v = 0, i = 0;
+    for (const [P, N, C, I] of c.parts) { r.pos.set(P, v * 3); r.nor.set(N, v * 3); r.col.set(C, v * 4); r.idx.set(I, i); v += P.length / 3; i += I.length; }
+    return r;
+  });
+  if (!out.length) throw Error('The IFC opened but holds no solid parts. Check that the export included model geometry.');
+  postMessage({ t: 'model', classes: out, elems, origin, schema }, out.flatMap(c => [c.pos.buffer, c.nor.buffer, c.col.buffer, c.idx.buffer]));
+}
+async function ifcProps(id) {
+  const rows = [], show = v => v == null ? '' : typeof v === 'object' ? show(v.value) : typeof v === 'number' ? String(+v.toFixed(4)) : String(v);
+  for (const set of await api.properties.getPropertySets(model, id, true)) {
+    for (const p of set.HasProperties || []) rows.push([show(p.Name), show(p.NominalValue)]);
+    for (const q of set.Quantities || []) { const k = Object.keys(q).find(k => /Value$/.test(k)); rows.push([show(q.Name), show(q[k])]); }
+  }
+  postMessage({ t: 'props', id, rows: rows.filter(r => r[1] !== '').slice(0, 80) });
+}
+
+/* ---------- Point sink: thins at random, keeps a double-precision origin ---------- */
+class Sink {
+  constructor(cap) { this.cap = 0; this.n = 0; this.o = null; this.rgb = false; this.int = false; this.maxC = 0; this.grow(Math.max(1000, Math.ceil(cap * 1.03))); }
+  grow(c) { for (const [k, T, w] of [['p', Float32Array, 3], ['c', Float32Array, 3], ['i', Float32Array, 1]]) { const a = new T(c * w); if (this[k]) a.set(this[k]); this[k] = a; } this.cap = c; }
+  add(x, y, z, r, g, b, i) {
+    if (!(x === x && y === y && z === z) || (x === 0 && y === 0 && z === 0)) return;
+    if (this.n === this.cap) this.grow(Math.ceil(this.cap * 1.3));
+    const o = this.o || (this.o = [Math.round(x), Math.round(y), Math.round(z)]), n = this.n++, k = n * 3;
+    this.p[k] = x - o[0]; this.p[k + 1] = y - o[1]; this.p[k + 2] = z - o[2];
+    this.c[k] = r; this.c[k + 1] = g; this.c[k + 2] = b; this.i[n] = i;
+  }
+}
+
+/* ---------- E57: paged file, bit-packed records ---------- */
+class Paged {
+  constructor(file, page) { this.f = file; this.page = page; this.body = page - 4; this.start = 0; this.buf = new Uint8Array(0); }
+  logical(phys) { const p = Math.floor(phys / this.page); return p * this.body + (phys - p * this.page); }
+  async read(at, len) {
+    if (at < this.start || at + len > this.start + this.buf.length) {
+      const p0 = Math.floor(at / this.body), n = Math.max(16384, Math.ceil(len / this.body) + 2);
+      const raw = new Uint8Array(await this.f.slice(p0 * this.page, (p0 + n) * this.page).arrayBuffer()), pages = Math.ceil(raw.length / this.page), out = new Uint8Array(pages * this.body);
+      let w = 0;
+      for (let p = 0; p < pages; p++) { const s = raw.subarray(p * this.page, Math.min(raw.length, p * this.page + this.body)); out.set(s, w); w += s.length; }
+      this.buf = out.subarray(0, w); this.start = p0 * this.body;
+      if (at + len > this.start + w) throw Error('The E57 file ends early. It may be a partial copy.');
+    }
+    return this.buf.subarray(at - this.start, at - this.start + len);
+  }
+}
+class Field {
+  constructor(d, total) { Object.assign(this, d); this.total = total; this.made = 0; this.q = new Float64Array(8192); this.n = 0; this.left = new Uint8Array(0); this.bit = 0; }
+  room(c) { if (this.n + c > this.q.length) { const q = new Float64Array((this.n + c) * 2); q.set(this.q.subarray(0, this.n)); this.q = q; } }
+  feed(bytes) {
+    const L = this.left.length, len = L + bytes.length, a = new Uint8Array(len + 8);
+    a.set(this.left); a.set(bytes, L);
+    const { bits, min, scale, offset } = this;
+    const c = Math.min(Math.floor((len * 8 - this.bit) / bits), this.total - this.made);
+    this.room(c);
+    const q = this.q; let w = this.n, bp = this.bit;
+    if (this.kind === 'float') {
+      const dv = new DataView(a.buffer);
+      if (bits === 32) for (let k = 0; k < c; k++, bp += 32) q[w++] = dv.getFloat32(bp >>> 3, true);
+      else for (let k = 0; k < c; k++, bp += 64) q[w++] = dv.getFloat64(bp >>> 3, true);
+    } else {
+      const mod = 2 ** bits;
+      for (let k = 0; k < c; k++, bp += bits) {
+        const b = bp >>> 3, s = bp & 7;
+        let v = ((a[b] | a[b + 1] << 8 | a[b + 2] << 16 | a[b + 3] << 24) >>> 0) >>> s;
+        if (s + bits > 32) for (let j = 4, got = 32 - s; got < bits; j++, got += 8) v += (a[b + j] || 0) * 2 ** got;
+        q[w++] = (v % mod + min) * scale + offset;
+      }
+    }
+    this.n = w; this.made += c;
+    const used = bp >>> 3; this.left = a.slice(used, len); this.bit = bp & 7;
+  }
+  drop(k) { this.q.copyWithin(0, k, this.n); this.n -= k; }
+}
+async function readE57(file, meta, ratio, sink, tick) {
+  const pf = new Paged(file, meta.pageSize);
+  for (const s of meta.scans) {
+    const fields = s.fields.map(f => new Field(f, s.count)), by = {};
+    fields.forEach(f => by[f.name] = f);
+    const sph = !by.cartesianX && by.sphericalRange, X = by.cartesianX || by.sphericalRange, Y = by.cartesianY || by.sphericalAzimuth, Z = by.cartesianZ || by.sphericalElevation;
+    if (!X || !Y || !Z) continue;
+    const bad = by.cartesianInvalidState || by.sphericalInvalidState, R = by.colorRed, G = by.colorGreen, B = by.colorBlue, I = by.intensity;
+    const need = [X, Y, Z, bad, R, G, B, I].filter(Boolean), cs = 255 / (s.colorMax || 255), [qw, qx, qy, qz] = s.rot, [tx, ty, tz] = s.tr;
+    if (R) sink.rgb = true; if (I) sink.int = true;
+    const head = await pf.read(pf.logical(s.offset), 32);
+    let at = pf.logical(Number(new DataView(head.buffer, head.byteOffset).getBigUint64(16, true))), done = 0;
+    while (done < s.count) {
+      const h = await pf.read(at, 6), dv = new DataView(h.buffer, h.byteOffset), type = h[0], len = dv.getUint16(2, true) + 1;
+      if (type > 2) throw Error('Unexpected data inside the E57 file. It may be damaged.');
+      if (type === 1) {
+        const pk = await pf.read(at, len), d = new DataView(pk.buffer, pk.byteOffset), n = d.getUint16(4, true);
+        for (let k = 0, o = 6 + 2 * n; k < n; k++) { const l = d.getUint16(6 + 2 * k, true), f = fields[k]; if (need.includes(f) && f.bits) f.feed(pk.subarray(o, o + l)); o += l; }
+        let c = s.count - done;
+        for (const f of need) if (f.bits) c = Math.min(c, f.n);
+        const val = (f, k) => f.bits ? f.q[k] : f.min * f.scale + f.offset;
+        for (let k = 0; k < c; k++) {
+          if (ratio < 1 && Math.random() > ratio) continue;
+          if (bad && val(bad, k)) continue;
+          let x = val(X, k), y = val(Y, k), z = val(Z, k);
+          if (sph) { const r = x, az = y, el = z; if (!r) continue; x = r * Math.cos(el) * Math.cos(az); y = r * Math.cos(el) * Math.sin(az); z = r * Math.sin(el); }
+          else if (x === 0 && y === 0 && z === 0) continue;
+          const a = 2 * (qy * z - qz * y), b = 2 * (qz * x - qx * z), e = 2 * (qx * y - qy * x); // scanner pose
+          sink.add(x + qw * a + qy * e - qz * b + tx, y + qw * b + qz * a - qx * e + ty, z + qw * e + qx * b - qy * a + tz, R ? val(R, k) * cs : 200, G ? val(G, k) * cs : 200, B ? val(B, k) * cs : 200, I ? val(I, k) : 0);
+        }
+        for (const f of need) if (f.bits) f.drop(c);
+        done += c;
+      }
+      at += len; tick(at / pf.body * pf.page);
+    }
+  }
+}
+
+/* ---------- LAS / LAZ ---------- */
+async function lasHeader(file) {
+  const d = new DataView(await file.slice(0, 375).arrayBuffer());
+  if (d.byteLength < 227 || d.getUint32(0, true) !== 0x4653414c) throw Error('This does not read as a LAS file.');
+  const minor = d.getUint8(25), h = { at: d.getUint32(96, true), fmt: d.getUint8(104) & 63, len: d.getUint16(105, true), count: d.getUint32(107, true), s: [131, 139, 147].map(o => d.getFloat64(o, true)), o: [155, 163, 171].map(o => d.getFloat64(o, true)) };
+  if (minor >= 4 && d.byteLength >= 255) h.count = Number(d.getBigUint64(247, true)) || h.count;
+  h.rgb = { 2: 20, 3: 28, 5: 28, 7: 30, 8: 30, 10: 30 }[h.fmt];
+  return h;
+}
+function lasPoint(d, o, h, sink) {
+  const c = h.rgb, r = c ? d.getUint16(o + c, true) : 200, g = c ? d.getUint16(o + c + 2, true) : 200, b = c ? d.getUint16(o + c + 4, true) : 200;
+  if (c) sink.maxC = Math.max(sink.maxC, r, g, b);
+  sink.add(d.getInt32(o, true) * h.s[0] + h.o[0], d.getInt32(o + 4, true) * h.s[1] + h.o[1], d.getInt32(o + 8, true) * h.s[2] + h.o[2], r, g, b, d.getUint16(o + 12, true));
+}
+async function readLas(file, ratio, sink, tick) {
+  const h = await lasHeader(file), per = Math.floor(16e6 / h.len);
+  sink.int = true; if (h.rgb) sink.rgb = true;
+  for (let k = 0; k < h.count; k += per) {
+    const at = h.at + k * h.len, n = Math.min(per, h.count - k), d = new DataView(await file.slice(at, at + n * h.len).arrayBuffer()), m = Math.floor(d.byteLength / h.len);
+    for (let j = 0; j < m; j++) if (ratio >= 1 || Math.random() < ratio) lasPoint(d, j * h.len, h, sink);
+    tick(at + n * h.len);
+    if (m < n) break;
+  }
+}
+async function readLaz(file, ratio, sink, tick, wasm) {
+  if (file.size > 1.5e9) throw Error('LAZ files over 1.5 GB do not fit in the browser. Export it as LAS or E57, or split it.');
+  const h = await lasHeader(file);
+  importScripts(CDN + 'laz-perf@0.0.7/lib/worker/laz-perf.js');
+  const L = await createLazPerf({ wasmBinary: wasm }), ptr = L._malloc(file.size);
+  if (!ptr) throw Error('Not enough memory for this LAZ file.');
+  for (let at = 0; at < file.size; at += 32e6) L.HEAPU8.set(new Uint8Array(await file.slice(at, at + 32e6).arrayBuffer()), ptr + at);
+  const z = new L.LASZip(), pt = L._malloc(h.len);
+  z.open(ptr, file.size);
+  sink.int = true; if (h.rgb) sink.rgb = true;
+  let d = new DataView(L.HEAPU8.buffer);
+  for (let k = 0; k < h.count; k++) {
+    z.getPoint(pt);
+    if (ratio >= 1 || Math.random() < ratio) { if (d.buffer !== L.HEAPU8.buffer) d = new DataView(L.HEAPU8.buffer); lasPoint(d, pt, h, sink); }
+    if (k % 200000 === 0) tick(k / h.count * file.size);
+  }
+}
+
+/* ---------- Text formats: PTS, XYZ, CSV ---------- */
+const cells = l => l.trim().split(/[\s,;]+/);
+function columns(lines) {
+  const rows = lines.map(cells), named = rows.find(r => r.some(c => /^"?\/*x"?$/i.test(c)));
+  const data = rows.filter(r => r.length >= 3 && r.every(c => c !== '' && isFinite(c))).map(r => r.map(Number));
+  if (!data.length) throw Error('No rows of X Y Z numbers found in this file.');
+  const w = Math.min(...data.map(r => r.length)), m = { x: 0, y: 1, z: 2 };
+  if (named) {
+    const f = re => named.filter(c => !/^\/+$/.test(c)).findIndex(c => re.test(c.replace(/["\/]/g, '')));
+    const n = { x: f(/^x$/i), y: f(/^y$/i), z: f(/^z$/i), r: f(/^(r|red)$/i), g: f(/^(g|green)$/i), b: f(/^(b|blue)$/i), i: f(/^(i|intensity|scalar_intensity)$/i) };
+    if (n.y >= 0 && n.z >= 0) { for (const k in n) if (n[k] < 0) delete n[k]; return finish(n); }
+  }
+  const byte = c => data.every(r => Number.isInteger(r[c]) && r[c] >= 0 && r[c] <= 255);
+  if (w === 4 || w === 5) m.i = 3;
+  else if (w === 6) Object.assign(m, { r: 3, g: 4, b: 5 });
+  else if (w >= 7) Object.assign(m, byte(4) && byte(5) && byte(6) ? { i: 3, r: 4, g: 5, b: 6 } : { r: 3, g: 4, b: 5, i: 6 });
+  return finish(m);
+  function finish(m) { m.cs = 1; if (m.r != null && data.every(r => r[m.r] <= 1 && r[m.g] <= 1 && r[m.b] <= 1) && data.some(r => r[m.r] % 1 || r[m.g] % 1)) m.cs = 255; return m; }
+}
+async function readText(file, budgetShare, sink, tick) {
+  const dec = new TextDecoder('latin1'), head = dec.decode(await file.slice(0, 200000).arrayBuffer()).split(/\r?\n/);
+  if (file.size > 200000) head.pop();
+  const sample = head.filter(l => l.trim()).slice(0, 2000), m = columns(sample), ratio = budgetShare / (file.size / (sample.reduce((s, l) => s + l.length + 1, 0) / sample.length));
+  if (m.r != null) sink.rgb = true; if (m.i != null) sink.int = true;
+  await eachLine(file, 0, l => {
+    if (ratio < 1 && Math.random() > ratio) return;
+    const c = cells(l); if (c.length < 3) return; // PTS count line
+    sink.add(+c[m.x], +c[m.y], +c[m.z], m.r != null ? c[m.r] * m.cs : 200, m.r != null ? c[m.g] * m.cs : 200, m.r != null ? c[m.b] * m.cs : 200, m.i != null ? +c[m.i] || 0 : 0);
+  }, tick);
+}
+async function eachLine(file, at, fn, tick) {
+  const dec = new TextDecoder('latin1'); let rest = '';
+  for (; at < file.size; at += 8e6) {
+    const lines = (rest + dec.decode(await file.slice(at, at + 8e6).arrayBuffer())).split('\n');
+    rest = lines.pop();
+    for (const l of lines) if (fn(l) === false) return;
+    tick(at + 8e6);
+  }
+  if (rest) fn(rest);
+}
+
+/* ---------- PLY ---------- */
+async function plyHeader(file) {
+  const t = new TextDecoder('latin1').decode(await file.slice(0, 65536).arrayBuffer()), m = t.match(/end_header\r?\n/);
+  if (!t.startsWith('ply') || !m) throw Error('This does not read as a PLY file.');
+  const h = { at: m.index + m[0].length, count: 0, props: [], len: 0 }; let el = null, first = true;
+  const size = { char: 1, uchar: 1, int8: 1, uint8: 1, short: 2, ushort: 2, int16: 2, uint16: 2, int: 4, uint: 4, int32: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
+  for (const l of t.slice(0, m.index).split(/\r?\n/)) {
+    const w = l.trim().split(/\s+/);
+    if (w[0] === 'format') h.format = w[1];
+    if (w[0] === 'element') { el = w[1]; if (el === 'vertex') { if (!first) throw Error('This PLY lists other data ahead of its points. Re-save it as a plain point cloud.'); h.count = +w[2]; } first = false; }
+    if (w[0] === 'property' && el === 'vertex') { h.props.push({ name: w[2], type: w[1], off: h.len }); h.len += size[w[1]]; }
+  }
+  return h;
+}
+async function readPly(file, ratio, sink, tick) {
+  const h = await plyHeader(file), idx = (...n) => h.props.findIndex(p => n.includes(p.name));
+  const c = [idx('x'), idx('y'), idx('z'), idx('red', 'r', 'diffuse_red'), idx('green', 'g', 'diffuse_green'), idx('blue', 'b', 'diffuse_blue'), idx('intensity', 'scalar_Intensity', 'scalar_intensity')];
+  if (c[0] < 0 || c[1] < 0 || c[2] < 0) throw Error('This PLY has no X Y Z values.');
+  const cs = c[3] < 0 ? 1 : /float|double/.test(h.props[c[3]].type) ? 255 : /16|short/.test(h.props[c[3]].type) ? 1 / 257 : 1;
+  if (c[3] >= 0) sink.rgb = true; if (c[6] >= 0) sink.int = true;
+  const put = v => sink.add(v(c[0]), v(c[1]), v(c[2]), c[3] < 0 ? 200 : v(c[3]) * cs, c[3] < 0 ? 200 : v(c[4]) * cs, c[3] < 0 ? 200 : v(c[5]) * cs, c[6] < 0 ? 0 : v(c[6]));
+  if (h.format === 'ascii') { let n = 0; return eachLine(file, h.at, l => { if (n++ >= h.count) return false; if (ratio < 1 && Math.random() > ratio) return; const w = cells(l); put(k => +w[k]); }, tick); }
+  const le = h.format === 'binary_little_endian', get = { char: 'getInt8', int8: 'getInt8', uchar: 'getUint8', uint8: 'getUint8', short: 'getInt16', int16: 'getInt16', ushort: 'getUint16', uint16: 'getUint16', int: 'getInt32', int32: 'getInt32', uint: 'getUint32', uint32: 'getUint32', float: 'getFloat32', float32: 'getFloat32', double: 'getFloat64', float64: 'getFloat64' }, per = Math.floor(16e6 / h.len);
+  for (let k = 0; k < h.count; k += per) {
+    const at = h.at + k * h.len, d = new DataView(await file.slice(at, at + Math.min(per, h.count - k) * h.len).arrayBuffer()), n = Math.floor(d.byteLength / h.len);
+    for (let j = 0; j < n; j++) if (ratio >= 1 || Math.random() < ratio) put(i => { const p = h.props[i]; return d[get[p.type]](j * h.len + p.off, le); });
+    tick(at + n * h.len);
+  }
+}
+
+/* ---------- Pack: shuffle, then sort into tiles, so any prefix of a tile is a fair thinning ---------- */
+function pack(sink, extra) {
+  const n = sink.n, p = sink.p;
+  if (!n) throw Error('No points found in the scan.');
+  progress(0.95, 'Sorting ' + n.toLocaleString() + ' points');
+  const step = Math.max(1, Math.floor(n / 50000)), lo = [], hi = [];
+  for (let a = 0; a < 3; a++) { const s = []; for (let k = 0; k < n; k += step) s.push(p[k * 3 + a]); s.sort((x, y) => x - y); lo[a] = s[Math.floor(s.length * 0.005)]; hi[a] = s[Math.ceil(s.length * 0.995) - 1]; }
+  const size = lo.map((l, a) => Math.max(1e-3, hi[a] - l)), cell = Math.max(Math.cbrt(size[0] * size[1] * size[2] / 250), Math.max(...size) / 24), dim = size.map(s => Math.max(1, Math.ceil(s / cell)));
+  const tile = new Uint32Array(n), count = new Uint32Array(dim[0] * dim[1] * dim[2] + 1);
+  for (let k = 0; k < n; k++) { let t = 0; for (let a = 2; a >= 0; a--) t = t * dim[a] + Math.min(dim[a] - 1, Math.max(0, Math.floor((p[k * 3 + a] - lo[a]) / cell))); tile[k] = t; count[t + 1]++; }
+  for (let t = 1; t < count.length; t++) count[t] += count[t - 1];
+  const order = new Uint32Array(n); for (let k = 0; k < n; k++) order[k] = k;
+  for (let k = n - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)), t = order[k]; order[k] = order[j]; order[j] = t; }
+  let i0 = 0, i1 = 1;
+  if (sink.int) { const s = []; for (let k = 0; k < n; k += step) s.push(sink.i[k]); s.sort((a, b) => a - b); i0 = s[Math.floor(s.length * 0.02)]; i1 = s[Math.floor(s.length * 0.98)]; if (i1 <= i0) i1 = i0 + 1; }
+  const cs = sink.maxC > 255 ? 1 / 257 : 1, pos = new Float32Array(n * 3), col = new Uint8Array(n * 4), at = count.slice(), byte = v => v < 0 ? 0 : v > 255 ? 255 : v;
+  for (let j = 0; j < n; j++) { const k = order[j], w = at[tile[k]]++; for (let a = 0; a < 3; a++) { pos[w * 3 + a] = p[k * 3 + a]; col[w * 4 + a] = byte(sink.c[k * 3 + a] * cs); } col[w * 4 + 3] = byte((sink.i[k] - i0) / (i1 - i0) * 255); }
+  const tiles = []; for (let t = 0; t + 1 < count.length; t++) if (count[t + 1] > count[t]) tiles.push([count[t], count[t + 1] - count[t]]);
+  postMessage({ t: 'cloud', pos, col, tiles, lo, hi, origin: sink.o, rgb: sink.rgb, int: sink.int, n, ...extra }, [pos.buffer, col.buffer]);
+}
+async function loadCloud(items, budget, wasm) {
+  const ext = f => f.name.split('.').pop().toLowerCase(), bytes = items.reduce((s, i) => s + i.file.size, 0); let before = 0, total = 0, last = 0;
+  for (const it of items) { const e = ext(it.file); it.count = it.e57 ? it.e57.scans.reduce((s, c) => s + c.count, 0) : e === 'las' || e === 'laz' ? (await lasHeader(it.file)).count : e === 'ply' ? (await plyHeader(it.file)).count : 0; total += it.count; }
+  const sink = new Sink(Math.min(budget, total || bytes / 20));
+  for (const it of items) {
+    const f = it.file, e = ext(f), ratio = budget / (total * bytes / Math.max(1, items.reduce((s, i) => s + (i.count ? i.file.size : 0), 0)) || 1);
+    const tick = at => { const v = (before + Math.min(at, f.size)) / bytes; if (v - last > 0.004) { last = v; progress(v * 0.94, 'Reading scan, ' + sink.n.toLocaleString() + ' points kept'); } };
+    if (it.e57) await readE57(f, it.e57, ratio, sink, tick);
+    else if (e === 'las') await readLas(f, ratio, sink, tick);
+    else if (e === 'laz') await readLaz(f, ratio, sink, tick, wasm);
+    else if (e === 'ply') await readPly(f, ratio, sink, tick);
+    else await readText(f, budget * f.size / bytes, sink, tick);
+    before += f.size;
+  }
+  pack(sink, { total });
+}
+onmessage = async ({ data: d }) => {
+  try {
+    if (d.t === 'ifc') await loadIfc(d.file, d.wasm);
+    if (d.t === 'props') await ifcProps(d.id);
+    if (d.t === 'cloud') await loadCloud(d.items, d.budget, d.wasm);
+    if (d.t === 'pack') { const s = new Sink(1000); s.p = d.p; s.c = d.c; s.i = d.i; s.n = d.p.length / 3; s.o = d.o; s.rgb = s.int = true; pack(s, { total: s.n }); }
+  } catch (e) { postMessage({ t: 'error', msg: e && e.message ? e.message : String(e) }); }
+};
+</script>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/build/index.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), IN = 0.0254;
+const el = (tag, text, props) => Object.assign(document.createElement(tag), { textContent: text ?? '' }, props);
+const pause = () => new Promise(r => setTimeout(r));
+
+/* ---------- Feet and inches ---------- */
+function ftin(m, den = 16) {
+  const neg = m < 0, n = Math.round(Math.abs(m) / IN * den), ft = Math.floor(n / den / 12), rest = n - ft * 12 * den, inch = Math.floor(rest / den);
+  let a = rest - inch * den, b = den; while (a && a % 2 === 0) { a /= 2; b /= 2; }
+  const i = (inch || !a ? inch : '') + (a ? (inch ? ' ' : '') + a + '/' + b : '') + '"';
+  return (neg && n ? '-' : '') + (ft ? ft + "'-" + (inch || !a ? '' : '0 ') + i : i);
+}
+const sizeText = b => { const s = b.getSize(V()); return [s.x, s.y, s.z].map(v => ftin(Math.round(v / IN) * IN)).join(' x '); };
+
+/* ---------- Scene ---------- */
+const stage = $('stage'), renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setClearColor(0x23292b);
+stage.prepend(renderer.domElement); renderer.domElement.tabIndex = 0; renderer.domElement.setAttribute('aria-label', '3D view');
+const scene = new THREE.Scene(), steel = new THREE.Group(), cloud = new THREE.Group(), marks = new THREE.Group();
+cloud.matrixAutoUpdate = false; scene.add(steel, cloud, marks);
+const persp = new THREE.PerspectiveCamera(55, 1, 0.05, 3000), ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -3000, 3000);
+let cam = persp;
+for (const c of [persp, ortho]) { c.up.set(0, 0, 1); c.position.set(20, -20, 14); scene.add(c); const l = new THREE.DirectionalLight(0xffffff, 1.7); l.position.set(0.4, 0.7, 1); l.target.position.set(0, 0, -1); c.add(l, l.target); l.name = 'lamp'; }
+scene.add(new THREE.HemisphereLight(0xffffff, 0x59615f, 1.7));
+const orbit = new OrbitControls(cam, renderer.domElement); orbit.zoomToCursor = true; orbit.enableDamping = false;
+const steelMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x0c0f10, transparent: true, opacity: 0.55 });
+const pickMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, side: THREE.DoubleSide, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const DEV_MAX = 6 * IN;
+const ptMat = new THREE.ShaderMaterial({
+  clipping: true,
+  uniforms: { mode: { value: 0 }, size: { value: 0.02 }, px: { value: 800 }, flat_: { value: 0 }, zlo: { value: 0 }, zhi: { value: 1 }, tol: { value: 0.5 * IN }, dmax: { value: DEV_MAX }, dpr: { value: 1 } },
+  vertexShader: `
+    #include <clipping_planes_pars_vertex>
+    attribute vec4 tint; attribute float dev; uniform int mode; uniform float size,px,flat_,zlo,zhi,tol,dmax,dpr; varying vec3 vC;
+    vec3 ramp(float t){t=clamp(t,0.,1.);return t<.33?mix(vec3(.16,.36,.62),vec3(.18,.68,.62),t/.33):t<.66?mix(vec3(.18,.68,.62),vec3(.95,.82,.35),(t-.33)/.33):mix(vec3(.95,.82,.35),vec3(.93,.38,.25),(t-.66)/.34);}
+    void main(){
+      vec4 w=modelMatrix*vec4(position,1.); vec4 mvPosition=viewMatrix*w; gl_Position=projectionMatrix*mvPosition;
+      gl_PointSize=clamp(size*px/(flat_>.5?1.:max(.01,-mvPosition.z)),1.3*dpr,36.*dpr);
+      if(mode==0)vC=tint.rgb; else if(mode==1)vC=vec3(.12+.88*tint.a); else if(mode==2)vC=ramp((w.z-zlo)/(zhi-zlo));
+      else{float d=dev*255.; if(d>254.5)vC=vec3(.435,.47,.478)*(.55+.45*tint.a); else{d=d/254.*dmax; vC=d<=tol?vec3(.184,.71,.54):d<=2.*tol?vec3(.96,.81,.24):vec3(.937,.29,.208);}}
+      #include <clipping_planes_vertex>
+    }`,
+  fragmentShader: `
+    #include <clipping_planes_pars_fragment>
+    varying vec3 vC; void main(){
+      #include <clipping_planes_fragment>
+      vec2 p=gl_PointCoord-.5; if(dot(p,p)>.25)discard; gl_FragColor=vec4(vC,1.);}`
+});
+
+/* ---------- State ---------- */
+let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], mStart = null, busy = false, dirty = true;
+const redraw = () => { dirty = true; };
+const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
+for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
+const unit = v => UNITS.find(u => u[0] === v)[2];
+const tip = t => { $('tip').textContent = t; };
+const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.' };
+
+/* ---------- Bounds and views ---------- */
+const boxM = () => M && steel.visible ? M.box.clone() : new THREE.Box3();
+function boxC() {
+  const b = new THREE.Box3(); if (!C) return b;
+  for (let k = 0; k < 8; k++) b.expandByPoint(V(k & 1 ? C.hi[0] : C.lo[0], k & 2 ? C.hi[1] : C.lo[1], k & 4 ? C.hi[2] : C.lo[2]).applyMatrix4(cloud.matrix));
+  return b;
+}
+function fullBox() { const b = new THREE.Box3(); if (M) b.union(M.box); if (C) b.union(boxC()); if (b.isEmpty()) b.set(V(-5, -5, 0), V(5, 5, 5)); return b; }
+let sect = [0, 1, 0, 1, 0, 1], sectBox = null;
+function view(name) {
+  const b = M ? M.box.clone() : fullBox(), c = b.getCenter(V()), r = Math.max(1, b.getSize(V()).length() / 2);
+  const dir = { iso: V(0.75, -1, 0.55), top: V(0, -0.0001, 1), front: V(0, -1, 0), side: V(1, 0, 0) }[name].normalize();
+  const fit = r / Math.sin(persp.fov * Math.PI / 360) / Math.min(1, persp.aspect);
+  orbit.target.copy(c); cam.position.copy(c).addScaledVector(dir, fit);
+  if (cam === ortho) { ortho.zoom = 1; ortho.userData.h = 2 * r; frameOrtho(); }
+  cam.lookAt(c); orbit.update(); redraw();
+}
+function frameOrtho() { const h = ortho.userData.h || 20, a = persp.aspect; ortho.top = h / 2; ortho.bottom = -h / 2; ortho.left = -h * a / 2; ortho.right = h * a / 2; ortho.updateProjectionMatrix(); }
+function setFlat(on) {
+  const next = on ? ortho : persp; if (next === cam) return;
+  if (on && tool === 'walk') setTool('orbit');
+  const d = cam.position.distanceTo(orbit.target), t = Math.tan(persp.fov * Math.PI / 360);
+  if (on) { ortho.userData.h = 2 * d * t; ortho.zoom = 1; next.position.copy(cam.position); }
+  else { const dir = cam.position.clone().sub(orbit.target).normalize(); next.position.copy(orbit.target).addScaledVector(dir, ortho.userData.h / ortho.zoom / 2 / t); }
+  cam = next; frameOrtho(); orbit.object = cam; cam.lookAt(orbit.target); orbit.update(); $('flat').setAttribute('aria-pressed', on); redraw();
+}
+const ro = new ResizeObserver(() => { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h); persp.aspect = w / h; persp.updateProjectionMatrix(); frameOrtho(); redraw(); }); ro.observe(stage);
+
+/* ---------- Render on demand; thin the cloud while moving ---------- */
+let lastMove = 0, full = true; const keys = new Set(); let speed = 2.5, prev = performance.now();
+orbit.addEventListener('change', () => { lastMove = performance.now(); redraw(); });
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
+  if (tool === 'walk' && keys.size) {
+    const f = cam.getWorldDirection(V()), r = V().crossVectors(f, cam.up).normalize(), mv = V(), on = (...k) => k.some(x => keys.has(x));
+    if (on('w', 'arrowup')) mv.add(f); if (on('s', 'arrowdown')) mv.sub(f); if (on('d', 'arrowright')) mv.add(r); if (on('a', 'arrowleft')) mv.sub(r); if (on('e')) mv.z++; if (on('q')) mv.z--;
+    if (mv.lengthSq()) { cam.position.addScaledVector(mv.normalize(), speed * dt * (keys.has('shift') ? 4 : 1)); lastMove = now; redraw(); }
+  }
+  const moving = now - lastMove < 180;
+  if (!moving && !full) redraw();
+  if (dirty) { dirty = false; full = !moving; draw(moving); }
+}
+function draw(moving) {
+  const u = ptMat.uniforms, dpr = renderer.getPixelRatio(), h = stage.clientHeight * dpr;
+  u.dpr.value = dpr; u.flat_.value = cam === ortho ? 1 : 0; u.px.value = cam === ortho ? h / (ortho.userData.h / ortho.zoom) : h / (2 * Math.tan(persp.fov * Math.PI / 360));
+  if (C) { const f = moving ? Math.min(1, 3e6 / C.n) : 1; for (const p of cloud.children) p.geometry.setDrawRange(0, Math.ceil(p.userData.n * f)); }
+  renderer.render(scene, cam); placeTags();
+}
+
+/* ---------- Model ---------- */
+function dropModel() {
+  M?.worker?.terminate(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
+  $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); redraw();
+}
+async function setModel(d, name, size, worker, unitName) {
+  dropModel();
+  M = { origin: d.origin, elems: d.elems, name, size, worker, classes: [], box: new THREE.Box3(), unit: unitName, base: d };
+  const k = unitName ? unit(unitName) : 1; let tris = 0;
+  for (const c of d.classes) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(k === 1 ? c.pos : c.pos.map(v => v * k), 3));
+    if (c.nor) g.setAttribute('normal', new THREE.BufferAttribute(c.nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(c.col, 4, true)); g.setIndex(new THREE.BufferAttribute(k === 1 ? c.idx : c.idx.slice(), 1));
+    if (!c.nor) g.computeVertexNormals();
+    g.computeBoundingBox(); M.box.union(g.boundingBox); tris += c.idx.length / 3;
+    const mesh = new THREE.Mesh(g, steelMat); mesh.userData = c; g.boundsTree = new MeshBVH(g); steel.add(mesh); M.classes.push(mesh); await pause();
+  }
+  if (tris < 6e5) for (const m of M.classes) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 28), edgeMat); e.name = 'edges'; e.raycast = () => {}; e.visible = $('showE').checked; m.add(e); await pause(); }
+  M.origin = d.origin.map(v => v * k); M.tris = tris;
+  const info = $('infoM'); info.replaceChildren(el('b', name), ` ${Object.keys(d.elems).length.toLocaleString()} parts, ${sizeText(M.box)}${d.schema ? ', ' + d.schema : ''}`);
+  if (unitName) { $('unitRowM').hidden = false; $('unitM').value = unitName; }
+  $('types').replaceChildren(...M.classes.slice().sort((a, b) => b.userData.ranges.length - a.userData.ranges.length).map(m => {
+    const l = el('label'), b = el('input', '', { type: 'checkbox', checked: true }); b.onchange = () => { m.visible = b.checked; redraw(); };
+    l.append(b, el('span', m.userData.name.replace(/^IFC/i, '').replace(/STANDARDCASE$/i, '').replace(/^(.)(.*)$/, (_, a, b) => a + b.toLowerCase())), el('i', m.userData.ranges.length.toLocaleString())); return l;
+  }));
+  afterLoad();
+}
+function elementAt(mesh, vertex) { const r = mesh.userData.ranges; let a = 0, b = r.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r[m][1] <= vertex) a = m; else b = m - 1; } return [r[a][0], r[a][1], a + 1 < r.length ? r[a + 1][1] : Infinity]; }
+let chosen = null;
+function select(hit) {
+  if (chosen) { steel.remove(chosen.mesh); chosen.mesh.geometry.dispose(); chosen = null; }
+  const dl = $('sel'); dl.replaceChildren(); $('selNote').hidden = !!hit; redraw(); if (!hit) return;
+  const g = hit.object.geometry, [id, v0, v1] = elementAt(hit.object, hit.face.a), ix = g.index.array, own = [];
+  for (let k = 0; k < ix.length; k += 3) if (ix[k] >= v0 && ix[k] < v1) own.push(ix[k], ix[k + 1], ix[k + 2]);
+  const h = new THREE.BufferGeometry(); h.setAttribute('position', g.attributes.position); h.setIndex(own);
+  const mesh = new THREE.Mesh(h, pickMat); mesh.raycast = () => {}; steel.add(mesh); chosen = { id, mesh };
+  const e = M.elems[id], p = g.attributes.position, b = new THREE.Box3(); for (const i of own) b.expandByPoint(V().fromBufferAttribute(p, i));
+  const rows = [['Name', e.name], ['Section', e.kind], ['Mark', e.tag], ['Description', e.about], ['Type', e.type], ['Overall', sizeText(b)], ['Bottom at', ftin(b.min.z + M.origin[2])], ['Top at', ftin(b.max.z + M.origin[2])], ['GUID', e.guid]];
+  addRows(rows); if (M.worker) M.worker.postMessage({ t: 'props', id });
+}
+function addRows(rows) { for (const [k, v] of rows) if (v) $('sel').append(el('dt', k), el('dd', v)); }
+
+/* ---------- Point cloud ---------- */
+function dropCloud() { for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetPairs(); devText(''); fit(''); sectionUI(); redraw(); }
+function setCloud(d, name, size, unitName) {
+  dropCloud(); C = { ...d, name, size, T: new THREE.Matrix4(), dev: null };
+  const dev = C.devArr = new Uint8Array(d.n).fill(255);
+  for (const [at, n] of d.tiles) {
+    const g = new THREE.BufferGeometry(), pos = d.pos.subarray(at * 3, (at + n) * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('tint', new THREE.BufferAttribute(d.col.subarray(at * 4, (at + n) * 4), 4, true)); g.setAttribute('dev', new THREE.BufferAttribute(dev.subarray(at, at + n), 1, true));
+    g.computeBoundingBox(); g.computeBoundingSphere(); const p = new THREE.Points(g, ptMat); p.userData = { at, n }; p.raycast = () => {}; cloud.add(p);
+  }
+  $('unitC').value = unitName; $('mode').value = d.rgb ? '0' : d.int ? '1' : '2'; look(); afterLoad();
+}
+function cloudInfo() {
+  if (!C) return; const b = new THREE.Box3(V(...C.lo), V(...C.hi)), k = unit($('unitC').value); b.min.multiplyScalar(k); b.max.multiplyScalar(k);
+  $('infoC').replaceChildren(el('b', C.name), ` ${C.n.toLocaleString()} points${C.total > C.n * 1.05 ? ' kept of ' + C.total.toLocaleString() : ''}, ${sizeText(b)}`);
+}
+// C.T places the scan (in meters from its own origin) into the steel's space.
+function applyT() {
+  const k = unit($('unitC').value); cloud.matrix.copy(C.T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
+  const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); sectionUI(); redraw();
+}
+const key = () => M && C ? `scanflow:${M.name}:${M.size}|${C.name}:${C.size}` : null;
+const worldT = () => { const k = unit($('unitC').value), o = C.origin.map(v => -v * k); return new THREE.Matrix4().makeTranslation(...M.origin).multiply(C.T).multiply(new THREE.Matrix4().makeTranslation(...o)); };
+function fromWorld(e) { const k = unit($('unitC').value); return new THREE.Matrix4().makeTranslation(...M.origin.map(v => -v)).multiply(new THREE.Matrix4().fromArray(e)).multiply(new THREE.Matrix4().makeTranslation(...C.origin.map(v => v * k))); }
+function remember() { try { const k = key(); if (k && !C.sample) localStorage.setItem(k, JSON.stringify({ unit: $('unitC').value, m: worldT().elements })); } catch {} }
+function move(T, keep = true) { if (keep) { history.push(C.T.clone()); $('undo').disabled = false; } C.T.copy(T); applyT(); remember(); }
+function centerT() { const k = unit($('unitC').value), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, C.lo[2]).multiplyScalar(k), m = M.box.getCenter(V()); return new THREE.Matrix4().makeTranslation(m.x - c.x, m.y - c.y, M.box.min.z - c.z); }
+function place() {
+  if (!C) return; cloudInfo(); history = []; $('undo').disabled = true;
+  if (!M) { C.T.identity(); applyT(); return; }
+  let saved; try { saved = JSON.parse(localStorage.getItem(key())); } catch {}
+  if (saved?.m && !C.sample) { $('unitC').value = saved.unit; cloudInfo(); C.T.copy(fromWorld(saved.m)); applyT(); fit('Used the alignment you saved for these two files.'); return; }
+  C.T.copy(fromWorld(new THREE.Matrix4().elements)); applyT();
+  const a = M.box, b = boxC(), i = a.clone().intersect(b);
+  if (C.sample) return;
+  const foot = x => { const s = x.getSize(V()); return x.isEmpty() ? 0 : s.x * s.y; };
+  if (!i.isEmpty() && foot(i) > 0.25 * Math.min(foot(a), foot(b))) fit('Both files share the same coordinates, so the scan stayed where the file put it.');
+  else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
+}
+let firstView = true;
+function afterLoad() { place(); sectionUI(true); buttons(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('clearM').disabled = !M; $('clearC').disabled = !C; }
+const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
+
+/* ---------- Picking ---------- */
+const ray = new THREE.Raycaster(), inside = p => !sectBox || sectBox.containsPoint(p);
+const perPx = z => cam === ortho ? ortho.userData.h / ortho.zoom / stage.clientHeight : 2 * z * Math.tan(persp.fov * Math.PI / 360) / stage.clientHeight;
+let aimed = null;
+function aim(e, dx = 0, dy = 0) { const r = renderer.domElement.getBoundingClientRect(); aimed = { clientX: e.clientX, clientY: e.clientY }; ray.setFromCamera(new THREE.Vector2((e.clientX + dx - r.left) / r.width * 2 - 1, 1 - (e.clientY + dy - r.top) / r.height * 2), cam); }
+// A click just off an edge still counts: try a ring a few pixels around it.
+function pickSteel(snap) {
+  let h = steelRay(snap); const e = aimed;
+  if (!h && M) { for (let k = 0; k < 8 && !h; k++) { aim(e, 6 * Math.cos(k * Math.PI / 4), 6 * Math.sin(k * Math.PI / 4)); h = steelRay(snap); } aim(e); }
+  return h;
+}
+function steelRay(snap) {
+  if (!M) return null; ray.firstHitOnly = !sectBox;
+  const h = ray.intersectObjects(M.classes.filter(m => m.visible), false).find(h => inside(h.point)); if (!h) return null;
+  if (snap) { const p = h.object.geometry.attributes.position; let best = 12 * perPx(h.distance), at = null; for (const i of [h.face.a, h.face.b, h.face.c]) { const v = V().fromBufferAttribute(p, i), d = v.distanceTo(h.point); if (d < best) { best = d; at = v; } } if (at) h.point.copy(at); }
+  return h;
+}
+function pickCloud() {
+  if (!C || !cloud.visible) return null;
+  const k = unit($('unitC').value), inv = cloud.matrix.clone().invert(), o = ray.ray.origin.clone().applyMatrix4(inv), d = ray.ray.direction.clone().transformDirection(inv), lr = new THREE.Ray(o, d), b = new THREE.Box3(), q = V(); let best = Infinity, hit = null;
+  for (const t of cloud.children) {
+    const g = t.geometry, s = g.boundingSphere, far = s.center.distanceTo(o) + s.radius; b.copy(g.boundingBox).expandByScalar(7 * perPx(far * k) / k); if (!lr.intersectsBox(b)) continue;
+    const p = g.attributes.position.array;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i] - o.x, y = p[i + 1] - o.y, z = p[i + 2] - o.z, along = x * d.x + y * d.y + z * d.z; if (along < 0 && cam === persp) continue;
+      const off2 = x * x + y * y + z * z - along * along, px = Math.sqrt(Math.max(0, off2)) / (perPx(along * k) / k); if (px > 6) continue;
+      const score = along + px * 0.02 / k; if (score < best) { q.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(cloud.matrix); if (inside(q)) { best = score; hit = { point: q.clone(), distance: along * k }; } }
+    }
+  }
+  return hit;
+}
+function pickAny() { const a = steel.visible ? pickSteel(true) : null, b = pickCloud(); return !a ? b : !b ? a : b.distance < a.distance - 0.03 ? b : a; }
+
+/* ---------- Markers and tags ---------- */
+const tags = [];
+function dot(p, color, group) { const g = new THREE.BufferGeometry().setFromPoints([p]), d = new THREE.Points(g, new THREE.PointsMaterial({ color, size: 11 * renderer.getPixelRatio(), sizeAttenuation: false, depthTest: false })); d.renderOrder = 9; d.raycast = () => {}; group.add(d); return d; }
+function line(a, b, color, group) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; group.add(l); }
+function tag(p, text, group) { const b = el('b', text); $('tags').append(b); tags.push({ p, b, group }); }
+function placeTags() { for (const t of tags) { const q = t.p.clone().project(cam), on = q.z < 1 && q.z > -1; t.b.hidden = !on; if (on) t.b.style.transform = `translate(${(q.x + 1) / 2 * stage.clientWidth + 10}px,${(1 - q.y) / 2 * stage.clientHeight - 30}px)`; } }
+const gPairs = new THREE.Group(), gMeas = new THREE.Group(); marks.add(gPairs, gMeas);
+function wipe(g) { g.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); for (let k = tags.length - 1; k >= 0; k--) if (tags[k].group === g) { tags[k].b.remove(); tags.splice(k, 1); } }
+
+/* ---------- Line up from matching points ---------- */
+const metersLocal = p => p.clone().applyMatrix4(C.T.clone().invert()); // scene -> scan meters
+const picking = t => t === 'align' || t === 'faces';
+function resetPairs() { pairs = []; faces = []; pending = null; if (picking(tool)) setTool('orbit'); drawPairs(); }
+function drawPairs() {
+  wipe(gPairs); const list = $('pairs'); list.replaceChildren();
+  pairs.forEach((p, k) => { const s = p.s.clone().applyMatrix4(C.T); dot(p.m, 0xe2694f, gPairs); dot(s, 0x7cc4ff, gPairs); line(p.m, s, 0xffffff, gPairs); tag(p.m, String(k + 1), gPairs); list.append(el('li', 'Off by ' + ftin(p.m.distanceTo(s)))); });
+  const fl = $('faceList'); fl.replaceChildren();
+  faces.forEach((f, k) => { const g = faceGap(f); patch(f.mp, f.mn, 0xe2694f); patch(g.p, g.n, 0x7cc4ff); tag(f.mp, 'Face ' + (k + 1), gPairs); const li = el('li', `Off by ${ftin(Math.abs(g.off))}, ${g.deg.toFixed(2)}° out of square. ${f.count.toLocaleString()} points, flat to ${ftin(f.rms, 64)}. `), x = el('button', 'Remove'); x.style.minHeight = '32px'; x.onclick = () => { faces.splice(k, 1); drawPairs(); if (tool === 'faces') alignPrompt(); }; li.append(x); fl.append(li); });
+  const lk = faces.length ? lockedDirs() : 0; $('locked').textContent = faces.length ? `${lk} of 3 directions locked.` + (lk < 3 ? ' Pick a face that points another way.' : faces.length === 3 ? ' A fourth face gives you a check.' : '') : '';
+  if (pending) { const p = pending.p || pending; dot(p, 0xe2694f, gPairs); if (pending.n) patch(p, pending.n, 0xe2694f); tag(p, pending.n ? 'Steel face ' + (faces.length + 1) : 'Steel ' + (pairs.length + 1), gPairs); }
+  buttons(); redraw();
+}
+function alignPrompt() { const n = (tool === 'faces' ? faces : pairs).length + 1; steel.visible = !pending; cloud.visible = !!pending; tip(tool === 'faces' ? (pending ? `Face ${n}: now click the middle of the same face on the scan, from the same side. The steel is hidden while you pick.` : `Face ${n}: click a flat face on the steel. The scan is hidden while you pick.`) : pending ? `Pair ${n}: now click the same point on the scan. The steel is hidden while you pick.` : `Pair ${n}: click a point on the steel, like a base plate corner. The scan is hidden while you pick.`); redraw(); }
+function jacobi(A) { // eigenvector of the largest eigenvalue of a symmetric matrix
+  const N = A.length, v = A.map((_, i) => A.map((_, j) => +(i === j)));
+  for (let s = 0; s < 40; s++) for (let p = 0; p < N - 1; p++) for (let q = p + 1; q < N; q++) {
+    if (Math.abs(A[p][q]) < 1e-15) continue; const t = 0.5 * Math.atan2(2 * A[p][q], A[q][q] - A[p][p]), c = Math.cos(t), n = Math.sin(t);
+    for (let k = 0; k < N; k++) { const a = A[k][p], b = A[k][q]; A[k][p] = c * a - n * b; A[k][q] = n * a + c * b; }
+    for (let k = 0; k < N; k++) { const a = A[p][k], b = A[q][k]; A[p][k] = c * a - n * b; A[q][k] = n * a + c * b; const e = v[k][p], f = v[k][q]; v[k][p] = c * e - n * f; v[k][q] = n * e + c * f; }
+  }
+  let b = 0; for (let k = 1; k < N; k++) if (A[k][k] > A[b][b]) b = k; return v.map(r => r[b]);
+}
+function solvePairs(ps, plumb) {
+  const mc = V(), sc = V(); for (const p of ps) { mc.add(p.m); sc.add(p.s); } mc.divideScalar(ps.length); sc.divideScalar(ps.length); const q = new THREE.Quaternion();
+  if (plumb) { let a = 0, b = 0; for (const p of ps) { const m = p.m.clone().sub(mc), s = p.s.clone().sub(sc); a += s.x * m.y - s.y * m.x; b += s.x * m.x + s.y * m.y; } q.setFromAxisAngle(V(0, 0, 1), Math.atan2(a, b)); }
+  else {
+    q.copy(turnOnto(ps.map(p => [p.s.clone().sub(sc), p.m.clone().sub(mc), 1])));
+  }
+  const R = new THREE.Matrix4().makeRotationFromQuaternion(q), t = mc.clone().sub(sc.clone().applyMatrix4(R)); return R.setPosition(t);
+}
+function turnOnto(list) { // rotation that best carries each first vector onto its second
+    const S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; for (const [a, b, w] of list) { const s = a.toArray(), m = b.toArray(); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) S[i][j] += w * s[i] * m[j]; }
+    const [[xx, xy, xz], [yx, yy, yz], [zx, zy, zz]] = S, e = jacobi([[xx + yy + zz, yz - zy, zx - xz, xy - yx], [yz - zy, xx - yy - zz, xy + yx, zx + xz], [zx - xz, xy + yx, -xx + yy - zz, yz + zy], [xy - yx, zx + xz, yz + zy, -xx - yy + zz]]); return new THREE.Quaternion(e[1], e[2], e[3], e[0]).normalize();
+}
+
+/* ---------- Line up from matching faces ---------- */
+// A face holds the steel plane (mp, mn) in the scene and the scan plane (sp, sn) in scan meters.
+function patch(p, n, color) { const m = new THREE.Mesh(new THREE.CircleGeometry(5 * IN, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthTest: false })); m.position.copy(p); m.quaternion.setFromUnitVectors(V(0, 0, 1), n); m.raycast = () => {}; m.renderOrder = 7; gPairs.add(m); line(p, p.clone().addScaledVector(n, 10 * IN), color, gPairs); }
+function faceGap(f, T = C.T) { const p = f.sp.clone().applyMatrix4(T), n = f.sn.clone().transformDirection(T); return { p, n, off: p.clone().sub(f.mp).dot(f.mn), deg: Math.acos(Math.min(1, n.dot(f.mn))) * 180 / Math.PI }; }
+function lockedDirs() { // how many independent directions the picked faces cover
+  const u = []; for (const f of faces) { const v = f.mn.clone(); for (const a of u) v.addScaledVector(a, -v.dot(a)); if (v.length() > 0.26) u.push(v.normalize()); } return Math.min(3, u.length);
+}
+function planeOf(pts) { // least-squares plane
+  const c = V(); for (const p of pts) c.add(p); c.divideScalar(pts.length); const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of pts) { const d = [p.x - c.x, p.y - c.y, p.z - c.z]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) A[i][j] -= d[i] * d[j]; }
+  return { c, n: V(...jacobi(A)).normalize() };
+}
+function scanFace(at) { // at: clicked point in the scene. Finds the flat patch around it, in scan meters.
+  const k = unit($('unitC').value), o = metersLocal(at), R = 18 * IN, near = [], b = new THREE.Box3(), q = V();
+  for (const t of cloud.children) {
+    b.copy(t.geometry.boundingBox); b.min.multiplyScalar(k); b.max.multiplyScalar(k); if (b.distanceToPoint(o) > R) continue;
+    const p = t.geometry.attributes.position.array; for (let i = 0; i < p.length; i += 3) { q.set(p[i] * k, p[i + 1] * k, p[i + 2] * k); if (q.distanceToSquared(o) < R * R) near.push(q.clone()); }
+  }
+  let seed = [], r = 2.5 * IN; for (; r <= 7 * IN; r *= 1.3) { seed = near.filter(p => p.distanceToSquared(o) < r * r); if (seed.length > 150) break; }
+  if (seed.length < 25) return null;
+  if (seed.length > 2500) { const st = seed.length / 2500; seed = Array.from({ length: 2500 }, (_, i) => seed[Math.floor(i * st)]); }
+  // Vote for the plane through the click that holds the most points, so the far side of a flange or a fillet does not drag it
+  const any = () => seed[Math.floor(Math.random() * seed.length)], e1 = V(), e2 = V(), n = V(); let best = 0, plane = null;
+  for (let k = 0; k < 400; k++) { const a = any(); n.crossVectors(e1.subVectors(any(), a), e2.subVectors(any(), a)); if (n.length() < 1e-7) continue; n.normalize(); if (Math.abs(n.dot(o) - n.dot(a)) > 0.1875 * IN) continue; const d = n.dot(a); let c = 0; for (const p of seed) if (Math.abs(n.dot(p) - d) < 0.09 * IN) c++; if (c > best) { best = c; plane = { c: a.clone(), n: n.clone() }; } }
+  if (!plane || best < 20 || best < seed.length * 0.2) return null;
+  let keep = []; for (const [reach, band] of [[r, 0.125], [Math.min(R, r * 2), 0.125], [R, 0.125], [R, 0.125], [R, 0.125]]) { keep = near.filter(p => p.distanceToSquared(o) < reach * reach && Math.abs(plane.n.dot(p) - plane.n.dot(plane.c)) < band * IN); if (keep.length < 20) return null; plane = planeOf(keep); }
+  let ss = 0; for (const p of keep) ss += (plane.n.dot(p) - plane.n.dot(plane.c)) ** 2;
+  return { sp: plane.c, sn: plane.n, count: keep.length, rms: Math.sqrt(ss / keep.length) };
+}
+function solveFaces(fs, plumb) {
+  const g = fs.map(f => faceGap(f)), Q = new THREE.Quaternion(), hold = 1e-5; // hold: a feather-light pull to stay put in any direction no face controls
+  if (plumb) { let a = 0, b = hold; fs.forEach((f, i) => { const s = g[i].n, m = f.mn; a += s.x * m.y - s.y * m.x; b += s.x * m.x + s.y * m.y; }); Q.setFromAxisAngle(V(0, 0, 1), Math.atan2(a, b)); }
+  else Q.copy(turnOnto([...fs.map((f, i) => [g[i].n, f.mn, 1]), ...[V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)].map(a => [a, a, hold])]));
+  const c = V(); for (const x of g) c.add(x.p); c.divideScalar(g.length); const A = [[hold, 0, 0], [0, hold, 0], [0, 0, hold]], y = [0, 0, 0];
+  fs.forEach((f, i) => { const p = g[i].p.clone().sub(c).applyQuaternion(Q).add(c), off = p.sub(f.mp).dot(f.mn), n = f.mn.toArray(); for (let i = 0; i < 3; i++) { y[i] -= off * n[i]; for (let j = 0; j < 3; j++) A[i][j] += n[i] * n[j]; } });
+  const d = solveN(A, y), move = new THREE.Matrix4().makeTranslation(c.x + d[0], c.y + d[1], c.z + d[2]).multiply(new THREE.Matrix4().makeRotationFromQuaternion(Q)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+  return move.multiply(C.T);
+}
+
+/* ---------- Fine fit: slide the scan onto the nearest steel surfaces ---------- */
+const hitA = { point: V(), distance: 0, faceIndex: 0 };
+function nearest(p, max) { let best = max, at = null; for (const m of M.classes) { if (!m.visible) continue; const h = m.geometry.boundsTree.closestPointToPoint(p, hitA, 0, best); if (h && h.distance < best) { best = h.distance; at = (at || V()).copy(h.point); } } return at ? { d: best, at } : null; }
+function solveN(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r; [A[i], A[p]] = [A[p], A[i]];[b[i], b[p]] = [b[p], b[i]]; for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; } } for (let i = n - 1; i >= 0; i--) { for (let c = i + 1; c < n; c++) b[i] -= A[i][c] * b[c]; b[i] /= A[i][i]; } return b; }
+async function fineFit() {
+  const reach = +$('reach').value * IN, plumb = $('plumb').checked, k = unit($('unitC').value), zone = M.box.clone().expandByScalar(reach * 1.5), pts = [], q = V();
+  const near = []; for (const t of cloud.children) { const p = t.geometry.attributes.position.array, take = Math.min(p.length / 3, Math.ceil(p.length / 3 * Math.max(0.02, 4e5 / C.n))); for (let i = 0; i < take; i++) { q.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).multiplyScalar(k); if (zone.containsPoint(q.clone().applyMatrix4(C.T))) near.push(q.clone()); } }
+  for (let i = near.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [near[i], near[j]] = [near[j], near[i]]; }
+  for (const p of near) { if (pts.length >= 15000) break; if (nearest(p.clone().applyMatrix4(C.T), reach * 1.2)) pts.push(p); }
+  if (pts.length < 200) return fit(`Only ${pts.length} scan points sit within ${ftin(reach)} of the steel. Line it up with matching points first.`);
+  const T = C.T.clone(), c = M.box.getCenter(V()), score = T => { let n = 0, s = 0; for (const p of pts) { const h = nearest(p.clone().applyMatrix4(T), reach); if (h) { s += Math.min(h.d, 0.5 * IN) ** 2; if (h.d <= 0.25 * IN) n++; } else s += (0.5 * IN) ** 2; } return { share: n / pts.length, cost: s }; };
+  const a = score(T); let d = reach;
+  for (let it = 0; it < 45; it++) {
+    const N = plumb ? 4 : 6, A = Array.from({ length: N }, () => new Array(N).fill(0)), b = new Array(N).fill(0); let used = 0;
+    for (const p of pts) {
+      const w = p.clone().applyMatrix4(T), h = nearest(w, d); if (!h || h.d < 1e-6) continue;
+      const n = w.clone().sub(h.at).divideScalar(h.d), r = w.clone().sub(c), x = r.clone().cross(n), J = plumb ? [n.x, n.y, n.z, x.z] : [n.x, n.y, n.z, x.x, x.y, x.z], wt = (1 - (h.d / d) ** 2) ** 2; used++;
+      for (let i = 0; i < N; i++) { b[i] -= wt * J[i] * h.d; for (let j = 0; j < N; j++) A[i][j] += wt * J[i] * J[j]; }
+    }
+    if (used < 100) break; const tr = Math.max(A[0][0], A[1][1], A[2][2]) * 1e-4; for (let i = 0; i < N; i++) A[i][i] += tr;
+    const u = solveN(A, b), rv = plumb ? V(0, 0, u[3]) : V(u[3], u[4], u[5]), ang = rv.length(), R = new THREE.Matrix4(); if (ang > 1e-12) R.makeRotationAxis(rv.divideScalar(ang), ang);
+    T.premultiply(new THREE.Matrix4().makeTranslation(c.x + u[0], c.y + u[1], c.z + u[2]).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z)));
+    d = Math.max(0.75 * IN, d * 0.88); fit(`Fitting, pass ${it + 1}…`); if (it % 2) await pause();
+    if (d <= 0.75 * IN && Math.hypot(u[0], u[1], u[2]) < 2e-5 && ang < 1e-6) break;
+  }
+  const z = score(T), pc = v => Math.round(v * 100) + '%', slid = c.clone().applyMatrix4(C.T.clone().invert()).applyMatrix4(T).distanceTo(c);
+  if (z.cost >= a.cost) return fit(`No better fit found. ${pc(a.share)} of the scan points near the steel are within 1/4". The scan was left where it was.`);
+  move(T); drawPairs(); fit(`Moved the scan ${ftin(slid)}. Scan points near the steel within 1/4": ${pc(a.share)} before, ${pc(z.share)} now.`);
+}
+
+/* ---------- Distance from steel ---------- */
+let devRun = 0;
+function clearDev() { devRun++; if (!C?.dev) return; C.dev = null; C.devArr.fill(255); for (const p of cloud.children) p.geometry.attributes.dev.needsUpdate = true; if ($('mode').value === '3') devText('The scan or steel changed. Check distances again.'); }
+async function runDev() {
+  const run = ++devRun, zone = M.box.clone().expandByScalar(DEV_MAX), q = V(), out = C.devArr, bins = new Uint32Array(256); let done = 0, t0 = performance.now(); const shown = new THREE.Box3();
+  for (const t of cloud.children) {
+    const p = t.geometry.attributes.position.array, { at, n } = t.userData; shown.copy(t.geometry.boundingBox).applyMatrix4(cloud.matrix);
+    if (shown.intersectsBox(zone)) for (let i = 0; i < n; i++) {
+      q.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).applyMatrix4(cloud.matrix); let v = 255;
+      if (zone.containsPoint(q)) { const h = nearest(q, DEV_MAX); if (h) v = Math.min(254, Math.round(h.d / DEV_MAX * 254)); } out[at + i] = v; bins[v]++;
+      if ((i & 1023) === 0 && performance.now() - t0 > 40) { devText(`Checking, ${Math.round((done + i) / C.n * 100)}%`); await pause(); if (run !== devRun || !C) return; t0 = performance.now(); }
+    }
+    done += n; t.geometry.attributes.dev.needsUpdate = true; redraw();
+  }
+  C.dev = bins; devSummary(); redraw();
+}
+function devSummary() { if (!C?.dev) return; const tol = +$('tol').value * IN; let all = 0, ok = 0; C.dev.forEach((c, v) => { if (v < 255) { all += c; if (v / 254 * DEV_MAX <= tol) ok += c; } }); devText(all ? `${Math.round(ok / all * 100)}% of the ${all.toLocaleString()} scan points within 6" of steel are inside tolerance. Slabs, walls and fireproofing touching the steel count too.` : 'No scan points within 6" of the steel.'); }
+
+/* ---------- Section box ---------- */
+function sectionUI(reset) {
+  if (reset) sect = [0, 1, 0, 1, 0, 1]; const box = $('section'); if (!box.children.length) {
+    ['Left to right', 'Front to back', 'Elevation'].forEach((n, a) => { const f = el('div', '', { className: 'body' }); f.style.padding = 0; f.append(el('p', n, { className: 'note', id: 'secT' + a })); for (const s of [0, 1]) { const r = el('input', '', { type: 'range', min: 0, max: 1000, id: `sec${a}${s}` }); r.ariaLabel = n + (s ? ' upper limit' : ' lower limit'); r.oninput = () => { let v = r.value / 1000; v = s ? Math.max(v, sect[a * 2] + 0.002) : Math.min(v, sect[a * 2 + 1] - 0.002); sect[a * 2 + s] = v; sectionUI(); }; f.append(r); } box.append(f); });
+    const b = el('button', 'Reset section'); b.onclick = () => sectionUI(true); box.append(b);
+  }
+  const b = fullBox(), s = b.getSize(V()), pl = [], ax = ['x', 'y', 'z']; sectBox = new THREE.Box3(b.min.clone().subScalar(1e4), b.max.clone().addScalar(1e4));
+  ax.forEach((k, a) => {
+    const lo = b.min[k] + s[k] * sect[a * 2], hi = b.min[k] + s[k] * sect[a * 2 + 1], n = V(); n[k] = 1; $(`sec${a}0`).value = sect[a * 2] * 1000; $(`sec${a}1`).value = sect[a * 2 + 1] * 1000;
+    if (sect[a * 2] > 0) { pl.push(new THREE.Plane(n.clone(), -lo)); sectBox.min[k] = lo; } if (sect[a * 2 + 1] < 1) { pl.push(new THREE.Plane(n.clone().negate(), hi)); sectBox.max[k] = hi; }
+    const o = k === 'z' && M ? M.origin[2] : -b.min[k]; $('secT' + a).textContent = ['Left to right', 'Front to back', 'Elevation'][a] + ': ' + ftin(lo + o, 2) + ' to ' + ftin(hi + o, 2);
+  });
+  if (!pl.length) sectBox = null; renderer.clippingPlanes = pl; redraw();
+}
+
+/* ---------- Tools and input ---------- */
+function setTool(t) {
+  if (picking(tool) && t !== tool) { steel.visible = $('showM').checked; cloud.visible = $('showC').checked; pending = null; }
+  if (tool === 'walk' && t !== 'walk') orbit.target.copy(cam.position).addScaledVector(cam.getWorldDirection(V()), 6);
+  tool = t; if (t === 'walk') { setFlat(false); renderer.domElement.focus({ preventScroll: true }); } keys.clear(); orbit.enabled = t !== 'walk'; mStart = null;
+  for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); $('pick').setAttribute('aria-pressed', t === 'align'); $('pick').textContent = t === 'align' ? 'Stop picking' : 'Pick matching points'; $('faces').setAttribute('aria-pressed', t === 'faces'); $('faces').textContent = t === 'faces' ? 'Stop picking' : 'Match faces';
+  if (picking(t)) alignPrompt(); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
+}
+const cv = renderer.domElement; let down = null;
+cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, far: false, b: e.button }; if (tool === 'walk') { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } });
+cv.addEventListener('pointermove', e => {
+  if (!down) return; if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) down.far = true;
+  if (tool === 'walk' && down.far) { const r = new THREE.Euler().setFromQuaternion(cam.quaternion.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2)), 'YXZ'); r.y -= e.movementX * 0.0035; r.x = Math.max(-1.5, Math.min(1.5, r.x - e.movementY * 0.0035)); r.z = 0; cam.quaternion.setFromEuler(r).premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2)); lastMove = performance.now(); redraw(); }
+});
+cv.addEventListener('pointerup', e => { const d = down; down = null; if (d && !d.far && d.b === 0) click(e); });
+cv.addEventListener('pointercancel', () => { down = null; });
+cv.addEventListener('dblclick', e => { if (tool !== 'orbit') return; aim(e); const h = pickAny(); if (h) { const s = h.point.clone().sub(orbit.target); orbit.target.add(s); cam.position.add(s); orbit.update(); redraw(); } });
+cv.addEventListener('wheel', e => { if (tool === 'walk') { e.preventDefault(); speed = Math.max(0.3, Math.min(40, speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); tip(`Speed ${ftin(speed, 1)} per second. ${TIPS.walk}`); } }, { passive: false });
+function click(e) {
+  aim(e);
+  if (tool === 'orbit' || tool === 'walk') { const s = steel.visible ? pickSteel() : null, c = s && pickCloud(); select(s && !(c && c.distance < s.distance - 0.15) ? s : null); }
+  else if (tool === 'measure') {
+    const h = pickAny(); if (!h) return tip('Nothing there. Click on steel or on a scan point.');
+    if (!mStart) { mStart = h.point.clone(); dot(mStart, 0xffffff, gMeas); tip('Now click the second point.'); }
+    else { const a = mStart, b = h.point.clone(), d = b.clone().sub(a); dot(b, 0xffffff, gMeas); line(a, b, 0xffffff, gMeas); tag(a.clone().add(b).multiplyScalar(0.5), ftin(d.length()), gMeas); tip(`${ftin(d.length())} straight. X ${ftin(Math.abs(d.x))}, Y ${ftin(Math.abs(d.y))}, up ${ftin(Math.abs(d.z))}. Press Esc to clear.`); mStart = null; }
+    redraw();
+  } else if (tool === 'faces') {
+    const toward = n => n.dot(ray.ray.direction) > 0 ? n.negate() : n; // the side you are looking at
+    if (!pending) { const h = pickSteel(); if (!h) return tip('No steel there. Click the middle of a flat steel face.'); pending = { p: h.point.clone(), n: toward(h.face.normal.clone().normalize()) }; }
+    else {
+      const h = pickCloud(); if (!h) return tip('No scan point there. Zoom in and click on the scan.');
+      const f = scanFace(h.point); if (!f) return tip('No flat patch found there. Click nearer the middle of the face, or zoom in.');
+      if (f.sn.clone().transformDirection(C.T).dot(ray.ray.direction) > 0) f.sn.negate(); faces.push({ mp: pending.p, mn: pending.n, ...f }); pending = null;
+    }
+    drawPairs(); alignPrompt();
+  } else if (tool === 'align') {
+    if (!pending) { const h = pickSteel(true); if (!h) return tip('No steel there. Click on a steel corner or face.'); pending = h.point.clone(); }
+    else { const h = pickCloud(); if (!h) return tip('No scan point there. Zoom in and click on the scan.'); pairs.push({ m: pending, s: metersLocal(h.point) }); pending = null; }
+    drawPairs(); alignPrompt();
+  }
+}
+const typing = e => e.target.closest?.('input:not([type=range]),select,textarea');
+addEventListener('keydown', e => { if (e.key === 'Escape') { wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
+
+/* ---------- Opening files ---------- */
+const workerURL = URL.createObjectURL(new Blob([$('workerSource').textContent], { type: 'text/javascript' }));
+const engines = {};
+const engine = n => engines[n] ??= new Promise((ok, no) => document.head.append(el('script', '', { src: n + '-engine.js', onload: () => ok(Uint8Array.from(atob(window.ENGINES[n]), c => c.charCodeAt(0))), onerror: () => { delete engines[n]; no(Error(`The file ${n}-engine.js did not load. Keep it beside the page.`)); } })));
+const jobs = {};
+function status(w, f, msg, bad) { const p = $('prog' + w); p.hidden = f == null; if (f != null) p.value = f; const i = $('info' + w); i.classList.toggle('err', !!bad); if (msg) i.textContent = msg; }
+function run(which, msg, onDone) {
+  jobs[which]?.terminate(); const w = jobs[which] = new Worker(workerURL);
+  return new Promise((ok, no) => {
+    w.onerror = e => no(Error(e.message || 'The file reader stopped.'));
+    w.onmessage = ({ data: d }) => { if (d.t === 'progress') status(which, d.f, d.msg); else if (d.t === 'error') { w.terminate(); no(Error(d.msg)); } else if (d.t === 'props') { if (chosen?.id === d.id) addRows(d.rows); } else ok([d, w]); };
+    w.postMessage(msg);
+  });
+}
+const MODEL = /\.(ifc|glb|gltf|obj|stl)$/i, SCAN = /\.(e57|las|laz|ply|pts|xyz|txt|csv|asc)$/i;
+const HELP = [[/\.(rcp|rcs)$/i, 'C', 'Browsers cannot read ReCap RCP or RCS files. In ReCap, export the scan as E57.'], [/\.(dwg|dxf)$/i, 'M', 'Browsers cannot read DWG geometry from Advance Steel. Export the model as IFC2x3.'], [/\.(ifczip|zip)$/i, 'M', 'Unzip this first, then open the .ifc inside.'], [/\.(rvt|nwd|nwc|smlx|stp|step|kss|sdnf|sdn)$/i, 'M', 'This format is not supported. Export the model as IFC2x3.'], [/\.ptx$/i, 'C', 'PTX is not supported. Export the scan as E57 or PTS.']];
+async function openFiles(files) {
+  files = [...files]; const j = files.find(f => /\.json$/i.test(f.name)); if (j) loadAlign(j);
+  for (const f of files) { const h = HELP.find(h => h[0].test(f.name)); if (h) status(h[1], null, h[2], true); else if (!MODEL.test(f.name) && !SCAN.test(f.name) && f !== j) status('M', null, `${f.name} is not a model or scan format this page reads.`, true); }
+  const m = files.find(f => MODEL.test(f.name)), c = files.filter(f => SCAN.test(f.name)); await Promise.all([m && openModel(m), c.length && openCloud(c)]);
+}
+const fail = (w, e) => { console.error(e); status(w, null, e.message || String(e), true); };
+async function openModel(f) {
+  try {
+    if (C?.sample) dropCloud(); if (M?.sample) dropModel(); status('M', 0.01, 'Opening ' + f.name);
+    if (/\.ifc$/i.test(f.name)) { const [d, w] = await run('M', { t: 'ifc', file: f, wasm: await engine('ifc') }); status('M', 0.97, 'Preparing the view'); await setModel(d, f.name, f.size, w); jobs.M = null; }
+    else await setModel(await meshFile(f), f.name, f.size, null, /\.gl(b|tf)$/i.test(f.name) ? 'm' : 'in');
+    status('M', null);
+  } catch (e) { fail('M', e); }
+}
+async function meshFile(f) {
+  const ext = f.name.split('.').pop().toLowerCase(); let root;
+  if (ext === 'stl') { const { STLLoader } = await import('three/addons/loaders/STLLoader.js'); root = new THREE.Mesh(new STLLoader().parse(await f.arrayBuffer())); root.name = f.name; }
+  else if (ext === 'obj') { const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js'); root = new OBJLoader().parse(await f.text()); }
+  else { const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); root = (await new GLTFLoader().parseAsync(await f.arrayBuffer(), '')).scene; root.rotation.x = Math.PI / 2; }
+  root.updateMatrixWorld(true); const list = []; root.traverse(o => o.isMesh && list.push(o)); if (!list.length) throw Error('No solid geometry found in this file.');
+  const parts = []; let nv = 0, ni = 0, o = null; for (const m of list) { const p = m.geometry.attributes.position, i = m.geometry.index; parts.push([m, p, i]); nv += p.count; ni += i ? i.count : p.count; }
+  const c = { name: 'Mesh', pos: new Float32Array(nv * 3), col: new Uint8Array(nv * 4).fill(255), idx: new Uint32Array(ni), ranges: [] }, elems = {}, q = V(); let v = 0, w = 0;
+  parts.forEach(([m, p, i], id) => { const col = ([].concat(m.material)[0]?.color ?? new THREE.Color(0xb0b6b8)), rgb = [col.r, col.g, col.b].map(k => k * 255); c.ranges.push([id, v]); elems[id] = { name: m.name || 'Part ' + (id + 1), type: 'Mesh' };
+    for (let k = 0; k < p.count; k++) { q.fromBufferAttribute(p, k).applyMatrix4(m.matrixWorld); o ??= q.toArray().map(Math.round); c.pos.set([q.x - o[0], q.y - o[1], q.z - o[2]], (v + k) * 3); c.col.set(rgb, (v + k) * 4); } const n = i ? i.count : p.count; for (let k = 0; k < n; k++) c.idx[w++] = v + (i ? i.getX(k) : k); v += p.count; });
+  return { classes: [c], elems, origin: o };
+}
+async function e57Meta(f) {
+  const h = new DataView(await f.slice(0, 48).arrayBuffer()); if (h.byteLength < 48 || new TextDecoder('latin1').decode(h.buffer.slice(0, 8)) !== 'ASTM-E57') throw Error('This does not read as an E57 file.');
+  const u = o => Number(h.getBigUint64(o, true)), at = u(24), len = u(32), page = u(40), body = page - 4, p0 = Math.floor(at / page), raw = new Uint8Array(await f.slice(p0 * page, (p0 + Math.ceil((len + at % page) / body) + 1) * page).arrayBuffer()), out = new Uint8Array(raw.length); let w = 0;
+  for (let p = 0; p < raw.length; p += page) { const s = raw.subarray(p, Math.min(raw.length, p + body)); out.set(s, w); w += s.length; }
+  const x = new DOMParser().parseFromString(new TextDecoder().decode(out.subarray(at % page, at % page + len)), 'text/xml'); if (x.querySelector('parsererror')) throw Error('The E57 index is unreadable. The file may be a partial copy.');
+  const kid = (n, k) => n && [...n.children].find(c => c.localName === k), num = (n, d) => n && n.textContent.trim() !== '' ? +n.textContent : d, scans = [];
+  for (const s of kid(x.documentElement, 'data3D')?.children ?? []) {
+    const pts = kid(s, 'points'); if (!pts || !+pts.getAttribute('recordCount')) continue;
+    const fields = [...kid(pts, 'prototype').children].map(p => { const t = p.getAttribute('type'), a = (k, d) => p.hasAttribute(k) ? +p.getAttribute(k) : d; if (t === 'Float') return { name: p.localName, kind: 'float', bits: p.getAttribute('precision') === 'single' ? 32 : 64, min: 0, scale: 1, offset: 0, max: a('maximum') }; const lo = p.getAttribute('minimum') ?? '-9223372036854775808', hi = p.getAttribute('maximum') ?? '9223372036854775807'; return { name: p.localName, kind: 'int', bits: hi === lo ? 0 : (BigInt(hi) - BigInt(lo)).toString(2).length, min: +lo, max: +hi, scale: t === 'ScaledInteger' ? a('scale', 1) : 1, offset: t === 'ScaledInteger' ? a('offset', 0) : 0 }; });
+    const pose = kid(s, 'pose'), r = kid(pose, 'rotation'), t = kid(pose, 'translation'), cl = num(kid(kid(s, 'colorLimits'), 'colorRedMaximum'));
+    scans.push({ offset: +pts.getAttribute('fileOffset'), count: +pts.getAttribute('recordCount'), fields, colorMax: cl || fields.find(q => q.name === 'colorRed')?.max || 255, rot: r ? ['w', 'x', 'y', 'z'].map((k, i) => num(kid(r, k), i ? 0 : 1)) : [1, 0, 0, 0], tr: t ? ['x', 'y', 'z'].map(k => num(kid(t, k), 0)) : [0, 0, 0] });
+  }
+  if (!scans.length) throw Error('This E57 holds no point data.'); return { pageSize: page, scans };
+}
+async function openCloud(files) {
+  try {
+    if (M?.sample) dropModel(); if (C?.sample) dropCloud(); status('C', 0.01, 'Opening ' + files[0].name); const items = [];
+    for (const f of files) items.push({ file: f, e57: /\.e57$/i.test(f.name) ? await e57Meta(f) : null });
+    const [d, w] = await run('C', { t: 'cloud', items, budget: +$('budget').value, wasm: files.some(f => /\.laz$/i.test(f.name)) ? await engine('laz') : null }); w.terminate(); jobs.C = null;
+    setCloud(d, files.length > 1 ? `${files.length} scans` : files[0].name, files.reduce((s, f) => s + f.size, 0), 'm'); status('C', null);
+  } catch (e) { fail('C', e); }
+}
+
+/* ---------- Alignment files and snapshots ---------- */
+const dl = Promise.resolve(window.claude?.use?.('downloads')).catch(() => null);
+async function save(filename, data, type) { const d = await dl; if (d) { try { await d.save({ filename, data }); } catch { fit('The save was declined.'); } } else if (window.claude) fit('Saving is not available in this view.'); else { const a = el('a', '', { href: URL.createObjectURL(new Blob([data], { type })), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); } }
+async function loadAlign(f) { try { const j = JSON.parse(await f.text()); if (j.app !== 'ScanFlow' || j.matrix?.length !== 16 || !j.matrix.every(Number.isFinite) || !UNITS.some(u => u[0] === j.scanUnits)) throw 0; if (!M || !C) return fit('Open the steel and the scan first, then load the alignment.'); $('unitC').value = j.scanUnits; cloudInfo(); move(fromWorld(j.matrix)); drawPairs(); fit('Alignment loaded.'); } catch { fit('That is not a ScanFlow alignment file.'); } }
+
+/* ---------- Wiring ---------- */
+$('openM').onclick = () => $('fileM').click(); $('openC').onclick = () => $('fileC').click(); $('loadA').onclick = () => $('fileA').click();
+for (const i of ['fileM', 'fileC', 'fileA']) $(i).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
+$('clearM').onclick = () => { dropModel(); if (C) place(); buttons(); }; $('clearC').onclick = () => { dropCloud(); buttons(); };
+$('unitM').onchange = () => setModel(M.base, M.name, M.size, null, $('unitM').value);
+$('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetPairs(); if (M) { C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
+$('faces').onclick = () => setTool(tool === 'faces' ? 'orbit' : 'faces'); $('clearFaces').onclick = () => { faces = []; pending = null; drawPairs(); if (picking(tool)) alignPrompt(); };
+$('solveF').onclick = () => {
+  const T = solveFaces(faces, $('plumb').checked), lk = lockedDirs(); if (picking(tool)) setTool('orbit'); move(T); drawPairs();
+  const g = faces.map(f => faceGap(f)), off = Math.max(...g.map(x => Math.abs(x.off))), deg = Math.max(...g.map(x => x.deg));
+  fit(`Lined up on ${faces.length} face${faces.length > 1 ? 's' : ''}, ${lk} of 3 directions locked. Worst face is off by ${ftin(off)} and ${deg.toFixed(2)}°.` + (deg > 2 ? ' That angle is large: check that each pair is the same face, picked from the same side.' : lk < 3 ? ' Add a face pointing another way to lock the rest.' : ' Fine fit would average over all the steel and pull it off these faces, so skip it if these are your control faces.'));
+};
+$('pick').onclick = () => setTool(tool === 'align' ? 'orbit' : 'align'); $('clearPairs').onclick = () => { pairs = []; pending = null; drawPairs(); if (tool === 'align') alignPrompt(); }; $('plumb').onchange = buttons;
+$('solve').onclick = () => { const T = solvePairs(pairs, $('plumb').checked); if (tool === 'align') setTool('orbit'); move(T); drawPairs(); const w = Math.max(...pairs.map(p => p.m.distanceTo(p.s.clone().applyMatrix4(T)))); fit(`Lined up on ${pairs.length} pairs. Worst pair is off by ${ftin(w)}.` + (w > 2 * IN ? ' That is a lot: check the scan units and the picks.' : ' Run Fine fit to tighten it.')); };
+async function heavy(fn) { busy = true; buttons(); try { await fn(); } catch (e) { console.error(e); fit(e.message); } busy = false; buttons(); }
+$('fine').onclick = () => heavy(fineFit); $('runDev').onclick = () => heavy(runDev); $('center').onclick = () => { move(centerT()); drawPairs(); };
+$('undo').onclick = () => { const T = history.pop(); $('undo').disabled = !history.length; if (T) { move(T, false); drawPairs(); fit('Move undone.'); } };
+$('saveA').onclick = () => save('scan-alignment.json', JSON.stringify({ app: 'ScanFlow', model: M.name, scan: C.name, scanUnits: $('unitC').value, note: 'matrix is column-major, in meters: steel file coordinates = matrix x scan file coordinates', matrix: worldT().elements }, null, 2), 'application/json');
+for (const [t, a, s] of [['X +', 0, 1], ['Y +', 1, 1], ['Up', 2, 1], ['Turn L', 3, 1], ['X -', 0, -1], ['Y -', 1, -1], ['Down', 2, -1], ['Turn R', 3, -1]]) { const b = el('button', t); b.onclick = () => { const m = new THREE.Matrix4(); if (a < 3) { const v = [0, 0, 0]; v[a] = s * $('step').value * IN; m.makeTranslation(...v); } else { const c = boxC().getCenter(V()), st = +$('step').value, deg = st < 0.2 ? 0.05 : st < 1 ? 0.25 : st < 12 ? 1 : st < 100 ? 15 : 90; m.makeTranslation(c.x, c.y, 0).multiply(new THREE.Matrix4().makeRotationZ(s * deg * Math.PI / 180)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, 0)); fit(`Turned ${deg}°.`); } move(m.multiply(C.T)); drawPairs(); }; $('nudge').append(b); }
+function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptMat.uniforms.size.value = ($('psize').value / 7) ** 1.6 * 0.02; ptMat.uniforms.tol.value = $('tol').value * IN; $('devBox').hidden = m !== 3; const o = $('opacity').value / 100; steelMat.opacity = o; steelMat.transparent = o < 1; steelMat.depthWrite = o > 0.6; edgeMat.opacity = Math.max(0.12, 0.55 * o); if (steelMat.vertexColors === $('primer').checked) { steelMat.vertexColors = !$('primer').checked; steelMat.color.set($('primer').checked ? 0x9c3a26 : 0xffffff); steelMat.needsUpdate = true; } if (m === 3) { if (C?.dev) devSummary(); else if (!busy) devText('Compares every scan point with the nearest steel surface.'); } redraw(); }
+for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
+$('showM').onchange = () => { steel.visible = $('showM').checked; redraw(); }; $('showC').onchange = () => { cloud.visible = $('showC').checked; redraw(); }; $('showE').onchange = () => { steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; }); redraw(); };
+for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool); for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { if (tool === 'walk') setTool('orbit'); view(b.dataset.view); };
+$('flat').onclick = () => setFlat(cam === persp); $('snap').onclick = () => { draw(false); renderer.domElement.toBlob(b => save('scanflow-view.png', b, 'image/png')); };
+let drag = 0; addEventListener('dragenter', e => { e.preventDefault(); drag++; $('drop').hidden = false; }); addEventListener('dragover', e => e.preventDefault()); addEventListener('dragleave', () => { if (--drag <= 0) { drag = 0; $('drop').hidden = true; } }); addEventListener('drop', e => { e.preventDefault(); drag = 0; $('drop').hidden = true; if (e.dataTransfer.files.length) openFiles(e.dataTransfer.files); });
+
+/* ---------- Sample: a small frame and a made-up scan of it, with two pieces built wrong ---------- */
+async function sample() {
+  const FT = 0.3048, cls = {}, elems = {}, solids = []; let id = 0;
+  const box = (c, m, sx, sy, sz, asb) => { const b = new THREE.BoxGeometry(sx, sy, sz).applyMatrix4(m), k = b.attributes.position.count; c.p.push(...b.attributes.position.array); c.n.push(...b.attributes.normal.array); for (const i of b.index.array) c.i.push(i + c.v); for (let j = 0; j < k; j++) c.c.push(...c.rgb, 255); c.v += k; solids.push([m.clone().premultiply(asb), sx, sy, sz, c.scan]); };
+  const part = (type, rgb, name, kind, tag, scan) => { const c = cls[type] ??= { p: [], n: [], i: [], c: [], v: 0, r: [] }; c.rgb = rgb; c.scan = scan; c.r.push([++id, c.v]); elems[id] = { type, name, kind, tag, guid: '' }; return c; };
+  const along = (a, b, up) => { const z = b.clone().sub(a), l = z.length(); z.normalize(); const x = up.clone().cross(z).normalize(), y = z.clone().cross(x); return [new THREE.Matrix4().makeBasis(x, y, z).setPosition(a.clone().add(b).divideScalar(2)), l]; };
+  const at = (m, x, y, z = 0) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), I = new THREE.Matrix4();
+  const W = (type, rgb, kind, tag, a, b, up, d, bf, tw, tf, asb = I) => { const [m, l] = along(a, b, up), c = part(type, rgb, type === 'IFCCOLUMN' ? 'Column' : 'Beam', kind, tag, [128, 58, 44]);[d, bf, tw, tf] = [d, bf, tw, tf].map(v => v * IN); box(c, at(m, 0, d / 2 - tf / 2), bf, tf, l, asb); box(c, at(m, 0, -d / 2 + tf / 2), bf, tf, l, asb); box(c, m, tw, d - 2 * tf, l, asb); };
+  const xs = [0, 20, 40], ys = [0, 18], H = [12, 23], tilt = new THREE.Matrix4().makeTranslation(40 * FT, 18 * FT, 0).multiply(new THREE.Matrix4().makeRotationY(1 * IN / (23 * FT))).multiply(new THREE.Matrix4().makeTranslation(-40 * FT, -18 * FT, 0)), sag = new THREE.Matrix4().makeTranslation(0, 0, -1.5 * IN);
+  xs.forEach((x, i) => ys.forEach((y, j) => { const asb = i === 2 && j === 1 ? tilt : I; W('IFCCOLUMN', [150, 62, 44], 'W10x33', 'C' + (i * 2 + j + 1), V(x * FT, y * FT, IN), V(x * FT, y * FT, H[1] * FT), V(0, 1, 0), 9.73, 7.96, 0.29, 0.435, asb); const p = part('IFCPLATE', [120, 130, 134], 'Base plate', 'PL1x14', 'BP' + (i * 2 + j + 1), [110, 100, 95]); box(p, I.clone().makeTranslation(x * FT, y * FT, IN / 2), 14 * IN, 14 * IN, IN, I); for (const a of [-5, 5]) for (const b of [-5, 5]) { const s = part('IFCMECHANICALFASTENER', [205, 205, 195], 'Anchor rod', '3/4" F1554', '', [150, 150, 145]); box(s, I.clone().makeTranslation(x * FT + a * IN, y * FT + b * IN, 2 * IN), 0.75 * IN, 0.75 * IN, 4 * IN, I); } }));
+  let n = 0; for (const h of H) { const z = h * FT - 6.1 * IN, c = 5 * IN; for (const y of ys) for (let i = 0; i < 2; i++) W('IFCBEAM', [70, 116, 140], 'W12x26', 'B' + ++n, V(xs[i] * FT + c, y * FT, z), V(xs[i + 1] * FT - c, y * FT, z), V(0, 0, 1), 12.2, 6.49, 0.23, 0.38, h === 12 && y === 0 && i === 0 ? sag : I); for (const x of [0, 10, 20, 30, 40]) W('IFCBEAM', [84, 134, 158], x % 20 ? 'W8x18' : 'W12x26', 'B' + ++n, V(x * FT, 4 * IN, z), V(x * FT, 18 * FT - 4 * IN, z), V(0, 0, 1), x % 20 ? 8.14 : 12.2, x % 20 ? 5.25 : 6.49, 0.23, 0.35); }
+  for (const [a, b] of [[V(0, 18 * FT, 0.3), V(20 * FT, 18 * FT, 11.2 * FT)], [V(20 * FT, 18 * FT, 0.3), V(0, 18 * FT, 11.2 * FT)]]) { const [m, l] = along(a, b, V(0, 1, 0)), c = part('IFCMEMBER', [186, 150, 70], 'Brace', 'HSS4x4x1/4', 'VB' + ++n, [128, 58, 44]); box(c, m, 4 * IN, 4 * IN, l - 1, I); }
+  solids.push([I.clone().makeTranslation(20 * FT, 10 * FT, -0.1), 56 * FT, 36 * FT, 0.2, [150, 148, 142]], [I.clone().makeTranslation(20 * FT, 24 * FT, 6 * FT), 56 * FT, 8 * IN, 12 * FT, [168, 160, 146]]);
+  const area = solids.map(([, x, y, z]) => 2 * (x * y + y * z + x * z)), P = [], K = [], G = [], q = V(), rnd = () => Math.random() - 0.5;
+  solids.forEach(([m, x, y, z, col], s) => { const big = s >= solids.length - 2, N = Math.min(260000, Math.round(area[s] * (big ? 1100 : 2600))), f = [x * y, x * y, y * z, y * z, x * z, x * z], sum = f.reduce((a, b) => a + b); for (let k = 0; k < N; k++) { let r = Math.random() * sum, a = 0; while (r > f[a] && a < 5) r -= f[a++]; q.set(rnd() * x, rnd() * y, rnd() * z); const sg = a % 2 ? 0.5 : -0.5; if (a < 2) q.z = sg * z; else if (a < 4) q.x = sg * x; else q.y = sg * y; q.applyMatrix4(m); if (big && q.z < -0.01) continue; let l = 0.82 + 0.22 * Math.random() + 0.05 * Math.sin(q.x * 3) * Math.cos(q.y * 2.3); if (s === solids.length - 1 && ((q.z / (8 * IN)) % 1 < 0.06 || ((q.x / (16 * IN) + (Math.floor(q.z / (8 * IN)) % 2) / 2 + 20) % 1 < 0.03))) l *= 0.7; const e = 0.003; P.push(q.x + rnd() * e, q.y + rnd() * e, q.z + rnd() * e); K.push(col[0] * l, col[1] * l, col[2] * l); G.push(l * (col[0] + col[1] + col[2])); } });
+  const classes = Object.entries(cls).map(([name, c]) => ({ name, pos: new Float32Array(c.p), nor: new Float32Array(c.n), col: new Uint8Array(c.c), idx: new Uint32Array(c.i), ranges: c.r }));
+  const [d, w] = await run('C', { t: 'pack', p: new Float32Array(P), c: new Float32Array(K), i: new Float32Array(G), o: [0, 0, 0] }); w.terminate(); jobs.C = null;
+  if (M || C || jobs.M) return status('C', null); // a real file got in first
+  await setModel({ classes, elems, origin: [0, 0, 0] }, 'Sample frame (made up)', 1); M.sample = true; setCloud(d, 'Sample scan (made up)', 1, 'm'); C.sample = true; place(); status('C', null); fit('In this sample, beam B1 sits 1 1/2" low and column C6 leans 1". Color the scan by distance from steel to find them.');
+}
+sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
+window.scanflow = { look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev };
+sample().catch(e => fail('C', e));
+</script>
+</body>
+</html>
