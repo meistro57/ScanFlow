@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2200" height="560" viewBox="0 88 2200 560" fill="#0b1b2a">
+  <title>ScanFlow</title>
+  <style>@media (prefers-color-scheme: dark) { svg { fill: #e6edf3 } .steel { fill: #7997b1 } .scan { fill: #ff7033 } }</style>
+  <g class="steel" fill="#506f89">
+    <path d="M64 272 398 148 556 164 354 272Z M64 524 398 451 556 470 354 524Z"/>
+  </g>
+  <path d="M64 272H354V334H272Q260 334 260 346V512Q260 524 272 524H354V586H64V524H160Q172 524 172 512V346Q172 334 160 334H64Z"/>
+  <g class="scan" fill="#cb4209">
+    <path d="M354 272 378 259V334H354Z M354 524 378 517V586H354Z"/>
+    <circle cx="397" cy="266" r="13"/>
+    <circle cx="397" cy="310" r="13"/>
+    <circle cx="397" cy="536" r="13"/>
+    <circle cx="397" cy="578" r="13"/>
+    <circle cx="432.5" cy="249.6" r="13"/>
+    <circle cx="432.5" cy="293.6" r="13"/>
+    <circle cx="432.5" cy="517.2" r="13"/>
+    <circle cx="432.5" cy="559.2" r="13"/>
+    <circle cx="468" cy="233.2" r="13"/>
+    <circle cx="468" cy="277.2" r="13"/>
+    <circle cx="468" cy="498.4" r="13"/>
+    <circle cx="468" cy="540.4" r="13"/>
+    <circle cx="503.5" cy="216.8" r="13"/>
+    <circle cx="503.5" cy="260.8" r="13"/>
+    <circle cx="503.5" cy="479.6" r="13"/>
+    <circle cx="503.5" cy="521.6" r="13"/>
+    <circle cx="539" cy="200.4" r="13"/>
+    <circle cx="539" cy="244.4" r="13"/>
+    <circle cx="539" cy="460.8" r="13"/>
+    <circle cx="539" cy="502.8" r="13"/>
+    <circle cx="574.5" cy="184" r="13"/>
+    <circle cx="574.5" cy="228" r="13"/>
+    <circle cx="574.5" cy="442" r="13"/>
+    <circle cx="574.5" cy="484" r="13"/>
+    <circle cx="433" cy="328" r="13"/>
+    <circle cx="433" cy="363" r="13"/>
+    <circle cx="433" cy="398" r="13"/>
+    <circle cx="433" cy="433" r="13"/>
+    <circle cx="433" cy="468" r="13"/>
+    <circle cx="433" cy="503" r="13"/>
+    <circle cx="468" cy="328" r="13"/>
+    <circle cx="468" cy="363" r="13"/>
+    <circle cx="468" cy="398" r="13"/>
+    <circle cx="468" cy="433" r="13"/>
+    <circle cx="468" cy="468" r="13"/>
+    <circle cx="468" cy="503" r="13"/>
+  </g>
+  <g fill-rule="evenodd">
+    <path d="M620 276 660 236H795L834 275V322H764V304L756 296H697L690 303V326L804 360 834 390V469L795 508H660L620 468V419H690V440L698 448H756L764 440V416L649 381 620 352Z"/>
+    <path d="M847 338 885 300H977L1015 338V384H951V362L945 356H919L913 362V446L919 452H945L951 446V424H1015V470L977 508H885L847 470Z"/>
+    <path d="M1029 334 1063 300H1160L1194 334V508H1135L1129 495 1114 508H1061L1029 476V412L1062 379H1129V357L1123 351H1099L1093 357V365H1029Z M1093 428V453L1099 459H1121L1129 451V422H1099Z"/>
+    <path d="M1217 300H1277L1282 314 1297 300H1356L1392 336V508H1325V365L1318 358H1291L1284 365V508H1217Z"/>
+    <g class="scan" fill="#cb4209">
+      <path d="M1410 236H1578V298H1482V342H1563V403H1482V508H1410Z M1595 236H1661V508H1595Z"/>
+      <path d="M1677 338 1715 300H1815L1853 338V470L1815 508H1715L1677 470Z M1744 363V445L1751 452H1779L1786 445V363L1779 356H1751Z"/>
+      <path d="M1860 300H1926L1952 413 1977 300H2028L2053 413 2079 300H2140L2082 508H2023L2000 409 1976 508H1918Z"/>
+    </g>
+  </g>
+</svg>
