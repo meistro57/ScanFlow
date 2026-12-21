@@ -1,54 +1,77 @@
 # ScanFlow
 
-Merge a structural steel model and a laser scan into one 3D view you can walk through.
+**Compare structural steel with a laser scan in your browser.** Walk through the model and point cloud together, cut a section through a connection, and see where the scanned surfaces differ from the design.
 
-## What it does
+[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [GitHub Pages](#publish-with-github-pages)
 
-- Opens a steel model and a point cloud in the same scene
-- Lines the scan up to the steel from matching faces or points, with an optional fine fit to all the steel
-- Colors the scan by distance from the steel, at a tolerance you pick
-- Measures in feet and inches, cuts with a section box, and shows the section and mark of any part you click
+## Try the sample
 
-Files are read in the browser. Nothing is uploaded.
+ScanFlow opens with a simulated steel frame and scan. Can you spot the low beam and the leaning column?
 
-## Formats
+1. [Start ScanFlow locally](#run-locally). Leave the sample files in place.
+2. Under **Appearance**, change **Scan color** to **Distance from steel**.
+3. Set **Tolerance** to **1/2"** and click **Check distances**.
+4. Drag to orbit, right-drag to pan and scroll to zoom. Click a steel member to inspect its mark and section.
 
-| | Reads | Convert first |
-|---|---|---|
-| Steel | IFC2x3, IFC4, GLB, OBJ, STL | DWG: export IFC2x3 from Advance Steel |
-| Scan | E57, LAS, LAZ, PLY, PTS, XYZ | ReCap RCP/RCS: export E57 |
+<details>
+<summary>Check your findings</summary>
 
-## Run it
+Beam **B1** sits **1½ inches low**. Column **C6** leans **1 inch**. Try changing the tolerance and watch how the percentage changes.
+
+</details>
+
+## Run locally
+
+On Linux or WSL with Git and Python 3 installed, run the following commands.
 
 ```bash
-./serve.sh          # http://localhost:8090
-./serve.sh 9000     # pick a port
+git clone https://github.com/meistro57/ScanFlow.git
+cd ScanFlow
+bash serve.sh
 ```
 
-Works on Linux and WSL. Needs Python 3, plus internet for the 3D libraries. There is no build step, so it also runs on GitHub Pages as is.
+Open [localhost:8090](http://localhost:8090/) or the URL printed in the terminal if that port is busy. Use `bash serve.sh 9000` to request another port. Press **Ctrl+C** to stop the server.
 
-## Line up a scan
+ScanFlow reads model and scan files in your browser. It loads 3D libraries and fonts from the internet, even when you run it locally. No build step is required.
 
-1. Open the model and the scan, and check the scan's file units.
-2. Click **Match faces**. Pick a flat face on the steel, then the same face on the scan, from the same side. Use three faces pointing different ways (a top, a side and an end). Add a fourth as a check.
-3. Click **Line up from faces**.
-4. Set **Scan color** to **Distance from steel** and click **Check distances**.
+## File formats
 
-**Match points** gives a rough start when faces are hard to find. **Fine fit to steel** averages over all the steel, so skip it when your picked faces are the control.
+| Input | Open directly | Export first |
+| --- | --- | --- |
+| Steel model | IFC2x3, IFC4, GLB, OBJ, STL | In Advance Steel, export a DWG as IFC2x3. |
+| Point cloud | E57, LAS, LAZ, PLY, PTS, XYZ | In ReCap, export RCP or RCS as E57. |
 
-## Limits
+## Align a scan
 
-- Large scans are thinned at random to a set number of points (5 million by default, up to 30 million).
-- LAZ files over 1.5 GB are refused. Use LAS or E57.
-- Slabs, walls and fireproofing touching the steel show as out of tolerance.
-- Tested so far on made-up models and scans. Verify against field dimensions before relying on a result.
+1. Choose **Open model** and **Open scan**. Confirm **File units** before picking references. If the scan is centered on the steel, it may still need alignment.
+2. Select **Match faces**. Pick a flat face on the steel, then the same face on the scan from the same side. Repeat for three different directions, such as a top, a side and an end.
+3. Select **Line up from faces**. Check how many directions are locked and the worst face error. Inspect a fourth face away from your picks to check the fit.
+4. Select **Save alignment** to download `scan-alignment.json`. Use **Load** with the same model and scan to restore the placement.
 
-## Files
+If flat faces are hard to identify, start with **Pick matching points**. Spread the pairs across the structure. **Fine fit to steel** averages across the steel and can move the scan away from your chosen control faces. Skip it when those faces govern the alignment.
 
-- `index.html`: the whole app, including the file-reading worker
-- `ifc-engine.js`, `laz-engine.js`: WebAssembly from web-ifc 0.0.81 and laz-perf 0.0.7, stored as base64
-- `serve.sh`: local server
+## Read the distance check
 
-## Built with
+Use **Distance from steel** and **Check distances** after alignment. The percentage shows how many sampled points **within 6 inches of steel** fall inside your tolerance. Points farther away are excluded. A high percentage can still hide a missing member or an area with sparse scan coverage.
 
-[three.js](https://github.com/mrdoob/three.js), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), [web-ifc](https://github.com/ThatOpen/engine_web-ifc) and [laz-perf](https://github.com/hobuinc/laz-perf), each under its own license.
+- Use **Section box** to isolate a connection and **Measure** to check distances in feet and inches.
+- Nearby walls, slabs and fireproofing can contribute points outside tolerance.
+- Large scans are randomly sampled to 5 million points by default, adjustable up to 30 million. For LAZ files over 1.5 GB, use LAS or E57 instead.
+
+**Field verification matters.** Testing to date uses simulated models and scans. Check critical dimensions against independent field measurements before relying on a result.
+
+## Publish with GitHub Pages
+
+In the repository, open **Settings → Pages**. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/ (root)`, then **Save**. After deployment, use **Visit site** to open the viewer.
+
+Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at the repository root. The viewer includes its own sample. Keep client models, scans, alignment files and identifying screenshots out of the public repository.
+
+## Project files
+
+| File | Purpose |
+| --- | --- |
+| [index.html](index.html) | Viewer, controls and file-reading worker |
+| `ifc-engine.js` and `laz-engine.js` | Base64-encoded WebAssembly for web-ifc 0.0.81 and laz-perf 0.0.7 |
+| [serve.sh](serve.sh) | Local Python server bound to the loopback interface |
+
+Built with [three.js](https://github.com/mrdoob/three.js), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), [web-ifc](https://github.com/ThatOpen/engine_web-ifc) and [laz-perf](https://github.com/hobuinc/laz-perf), each under its own license.
