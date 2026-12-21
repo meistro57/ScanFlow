@@ -27,6 +27,8 @@ input[type=range]{width:100%;accent-color:var(--red);height:28px;margin:0}input[
 <style>
 #panel{overflow-y:auto;padding:0 18px 28px;border-inline-end:1px solid var(--line)}
 claude-header{display:flex;align-items:center;gap:8px;padding:14px 0;min-height:64px}h1{font-size:32px;font-weight:700;flex:1}
+.ver{font:600 13px/1 "Barlow Semi Condensed",Barlow,sans-serif;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.iss{font-size:14px;font-weight:600;color:var(--red);text-decoration:none;white-space:nowrap}.iss:hover{text-decoration:underline}
 .slot{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
 .slot h2{font-size:19px}.slot p,.note{margin:0;color:var(--soft);font-size:14px}.slot p b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>button{flex:1 1 auto}.row label{display:flex;gap:8px;align-items:center;min-height:32px}
@@ -43,7 +45,7 @@ details{border-top:1px solid var(--line)}summary{font-size:19px;font-weight:600;
 dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:4px 12px;font-size:14px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 </style>
 <div id="panel">
-  <claude-header><h1>ScanFlow</h1></claude-header>
+  <claude-header><h1>ScanFlow</h1><span class="ver" id="ver" aria-label="Version"></span><a class="iss" href="https://github.com/meistro57/ScanFlow/issues" target="_blank" rel="noopener noreferrer">Issues</a></claude-header>
 
   <section class="slot" id="slotM"><h2>Steel model</h2><p id="infoM">No model loaded.</p>
     <progress id="progM" max="1" value="0" hidden></progress>
@@ -110,7 +112,7 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
 <main id="stage">
   <p id="tip" role="status">Loading the 3D view…</p>
   <div id="tags"></div>
-  <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
+  <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><button data-tool="hide" aria-pressed="false">Hide</button><button id="showAll" hidden>Show all</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
   <div id="drop" hidden>Drop the steel model and the scan here</div>
 </main>
 
@@ -158,7 +160,7 @@ async function loadIfc(file, wasm) {
       }
       if (!geo.i.length) continue;
       const m = pg.flatTransformation, n = geo.v.length / 6, P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Uint8Array(n * 4), I = new Uint32Array(geo.i.length);
-      const col = pg.hasColor === false ? [142, 152, 157] : [pg.color.x, pg.color.y, pg.color.z].map(k => Math.round(k * 255)); // no color in the file: plain steel gray
+      const col = /beam|plate/i.test(type) ? [156, 58, 38] : pg.hasColor === false ? [142, 152, 157] : [pg.color.x, pg.color.y, pg.color.z].map(k => Math.round(k * 255)); // beams and plates default to oxide red; other types use file color or plain steel gray
       for (let k = 0; k < n; k++) {
         const x = geo.v[k * 6], y = geo.v[k * 6 + 1], z = geo.v[k * 6 + 2], a = geo.v[k * 6 + 3], b = geo.v[k * 6 + 4], d = geo.v[k * 6 + 5];
         // web-ifc answers in meters with Y up; turn it back to Z up
@@ -507,13 +509,15 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
+const VERSION = '1.0.0';
 let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], mStart = null, busy = false, dirty = true;
 const redraw = () => { dirty = true; };
+const hidden = new Set(), touched = new Set();
 const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
 for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
 const unit = v => UNITS.find(u => u[0] === v)[2];
 const tip = t => { $('tip').textContent = t; };
-const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.' };
+const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.' };
 
 /* ---------- Bounds and views ---------- */
 const boxM = () => M && steel.visible ? M.box.clone() : new THREE.Box3();
@@ -568,6 +572,7 @@ function draw(moving) {
 /* ---------- Model ---------- */
 function dropModel() {
   M?.worker?.terminate(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
+  hidden.clear(); touched.clear(); hideUI();
   $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); redraw();
 }
 async function setModel(d, name, size, worker, unitName) {
@@ -593,6 +598,33 @@ async function setModel(d, name, size, worker, unitName) {
   }));
   afterLoad();
 }
+function hideUI() { const b = $('showAll'); b.hidden = !hidden.size; b.textContent = hidden.size ? `Show all (${hidden.size})` : 'Show all'; }
+function rebuildEdges(m) {
+  const old = m.children.find(o => o.name === 'edges'); if (old) { m.remove(old); old.geometry.dispose(); }
+  if (M.tris >= 6e5) return;
+  const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 28), edgeMat); e.name = 'edges'; e.raycast = () => {}; e.visible = $('showE').checked; m.add(e);
+}
+function applyHidden(m) {
+  const ranges = m.userData.ranges, orig = m.userData.idx;
+  if (!hidden.size) m.geometry.setIndex(new THREE.BufferAttribute(orig, 1));
+  else {
+    const own = new Uint32Array(orig.length); let n = 0;
+    for (let k = 0; k < orig.length; k += 3) {
+      const v = orig[k]; let a = 0, b = ranges.length - 1;
+      while (a < b) { const mid = (a + b + 1) >> 1; if (ranges[mid][1] <= v) a = mid; else b = mid - 1; }
+      if (!hidden.has(ranges[a][0])) { own[n++] = orig[k]; own[n++] = orig[k + 1]; own[n++] = orig[k + 2]; }
+    }
+    m.geometry.setIndex(new THREE.BufferAttribute(own.slice(0, n), 1));
+  }
+  m.geometry.boundsTree = m.geometry.index.count ? new MeshBVH(m.geometry) : null;
+  rebuildEdges(m);
+}
+function hideElement(hit) {
+  const id = elementAt(hit.object, hit.face.a)[0]; if (hidden.has(id)) return;
+  hidden.add(id); touched.add(hit.object); if (chosen?.id === id) select(null);
+  applyHidden(hit.object); clearDev(); hideUI(); tip(`Hidden. ${hidden.size} hidden. Press Esc to leave hide mode or use Show all.`); redraw();
+}
+function showAll() { if (!hidden.size) return; hidden.clear(); for (const m of touched) applyHidden(m); touched.clear(); clearDev(); hideUI(); tip(TIPS[tool]); redraw(); }
 function elementAt(mesh, vertex) { const r = mesh.userData.ranges; let a = 0, b = r.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r[m][1] <= vertex) a = m; else b = m - 1; } return [r[a][0], r[a][1], a + 1 < r.length ? r[a + 1][1] : Infinity]; }
 let chosen = null;
 function select(hit) {
@@ -771,7 +803,7 @@ function solveFaces(fs, plumb) {
 
 /* ---------- Fine fit: slide the scan onto the nearest steel surfaces ---------- */
 const hitA = { point: V(), distance: 0, faceIndex: 0 };
-function nearest(p, max) { let best = max, at = null; for (const m of M.classes) { if (!m.visible) continue; const h = m.geometry.boundsTree.closestPointToPoint(p, hitA, 0, best); if (h && h.distance < best) { best = h.distance; at = (at || V()).copy(h.point); } } return at ? { d: best, at } : null; }
+function nearest(p, max) { let best = max, at = null; for (const m of M.classes) { if (!m.visible || !m.geometry.boundsTree) continue; const h = m.geometry.boundsTree.closestPointToPoint(p, hitA, 0, best); if (h && h.distance < best) { best = h.distance; at = (at || V()).copy(h.point); } } return at ? { d: best, at } : null; }
 function solveN(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r; [A[i], A[p]] = [A[p], A[i]];[b[i], b[p]] = [b[p], b[i]]; for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; } } for (let i = n - 1; i >= 0; i--) { for (let c = i + 1; c < n; c++) b[i] -= A[i][c] * b[c]; b[i] /= A[i][i]; } return b; }
 async function fineFit() {
   const reach = +$('reach').value * IN, plumb = $('plumb').checked, k = unit($('unitC').value), zone = M.box.clone().expandByScalar(reach * 1.5), pts = [], q = V();
@@ -853,6 +885,10 @@ cv.addEventListener('wheel', e => { if (tool === 'walk') { e.preventDefault(); s
 function click(e) {
   aim(e);
   if (tool === 'orbit' || tool === 'walk') { const s = steel.visible ? pickSteel() : null, c = s && pickCloud(); select(s && !(c && c.distance < s.distance - 0.15) ? s : null); }
+  else if (tool === 'hide') {
+    const h = pickSteel(); if (!h) return tip('No steel there. Click a steel part to hide it.');
+    hideElement(h);
+  }
   else if (tool === 'measure') {
     const h = pickAny(); if (!h) return tip('Nothing there. Click on steel or on a scan point.');
     if (!mStart) { mStart = h.point.clone(); dot(mStart, 0xffffff, gMeas); tip('Now click the second point.'); }
@@ -964,10 +1000,11 @@ $('solve').onclick = () => { const T = solvePairs(pairs, $('plumb').checked); if
 async function heavy(fn) { busy = true; buttons(); try { await fn(); } catch (e) { console.error(e); fit(e.message); } busy = false; buttons(); }
 $('fine').onclick = () => heavy(fineFit); $('runDev').onclick = () => heavy(runDev); $('center').onclick = () => { move(centerT()); drawPairs(); };
 $('undo').onclick = () => { const T = history.pop(); $('undo').disabled = !history.length; if (T) { move(T, false); drawPairs(); fit('Move undone.'); } };
-$('saveA').onclick = () => save('scan-alignment.json', JSON.stringify({ app: 'ScanFlow', model: M.name, scan: C.name, scanUnits: $('unitC').value, note: 'matrix is column-major, in meters: steel file coordinates = matrix x scan file coordinates', matrix: worldT().elements }, null, 2), 'application/json');
+$('saveA').onclick = () => save('scan-alignment.json', JSON.stringify({ app: 'ScanFlow', version: VERSION, model: M.name, scan: C.name, scanUnits: $('unitC').value, note: 'matrix is column-major, in meters: steel file coordinates = matrix x scan file coordinates', matrix: worldT().elements }, null, 2), 'application/json');
 for (const [t, a, s] of [['X +', 0, 1], ['Y +', 1, 1], ['Up', 2, 1], ['Turn L', 3, 1], ['X -', 0, -1], ['Y -', 1, -1], ['Down', 2, -1], ['Turn R', 3, -1]]) { const b = el('button', t); b.onclick = () => { const m = new THREE.Matrix4(); if (a < 3) { const v = [0, 0, 0]; v[a] = s * $('step').value * IN; m.makeTranslation(...v); } else { const c = boxC().getCenter(V()), st = +$('step').value, deg = st < 0.2 ? 0.05 : st < 1 ? 0.25 : st < 12 ? 1 : st < 100 ? 15 : 90; m.makeTranslation(c.x, c.y, 0).multiply(new THREE.Matrix4().makeRotationZ(s * deg * Math.PI / 180)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, 0)); fit(`Turned ${deg}°.`); } move(m.multiply(C.T)); drawPairs(); }; $('nudge').append(b); }
 function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptMat.uniforms.size.value = ($('psize').value / 7) ** 1.6 * 0.02; ptMat.uniforms.tol.value = $('tol').value * IN; $('devBox').hidden = m !== 3; const o = $('opacity').value / 100; steelMat.opacity = o; steelMat.transparent = o < 1; steelMat.depthWrite = o > 0.6; edgeMat.opacity = Math.max(0.12, 0.55 * o); if (steelMat.vertexColors === $('primer').checked) { steelMat.vertexColors = !$('primer').checked; steelMat.color.set($('primer').checked ? 0x9c3a26 : 0xffffff); steelMat.needsUpdate = true; } if (m === 3) { if (C?.dev) devSummary(); else if (!busy) devText('Compares every scan point with the nearest steel surface.'); } redraw(); }
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
+$('showAll').onclick = showAll;
 $('showM').onchange = () => { steel.visible = $('showM').checked; redraw(); }; $('showC').onchange = () => { cloud.visible = $('showC').checked; redraw(); }; $('showE').onchange = () => { steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; }); redraw(); };
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool); for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { if (tool === 'walk') setTool('orbit'); view(b.dataset.view); };
 $('flat').onclick = () => setFlat(cam === persp); $('snap').onclick = () => { draw(false); renderer.domElement.toBlob(b => save('scanflow-view.png', b, 'image/png')); };
@@ -975,15 +1012,15 @@ let drag = 0; addEventListener('dragenter', e => { e.preventDefault(); drag++; $
 
 /* ---------- Sample: a small frame and a made-up scan of it, with two pieces built wrong ---------- */
 async function sample() {
-  const FT = 0.3048, cls = {}, elems = {}, solids = []; let id = 0;
+  const FT = 0.3048, OXIDE = [156, 58, 38], cls = {}, elems = {}, solids = []; let id = 0;
   const box = (c, m, sx, sy, sz, asb) => { const b = new THREE.BoxGeometry(sx, sy, sz).applyMatrix4(m), k = b.attributes.position.count; c.p.push(...b.attributes.position.array); c.n.push(...b.attributes.normal.array); for (const i of b.index.array) c.i.push(i + c.v); for (let j = 0; j < k; j++) c.c.push(...c.rgb, 255); c.v += k; solids.push([m.clone().premultiply(asb), sx, sy, sz, c.scan]); };
   const part = (type, rgb, name, kind, tag, scan) => { const c = cls[type] ??= { p: [], n: [], i: [], c: [], v: 0, r: [] }; c.rgb = rgb; c.scan = scan; c.r.push([++id, c.v]); elems[id] = { type, name, kind, tag, guid: '' }; return c; };
   const along = (a, b, up) => { const z = b.clone().sub(a), l = z.length(); z.normalize(); const x = up.clone().cross(z).normalize(), y = z.clone().cross(x); return [new THREE.Matrix4().makeBasis(x, y, z).setPosition(a.clone().add(b).divideScalar(2)), l]; };
   const at = (m, x, y, z = 0) => m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z)), I = new THREE.Matrix4();
   const W = (type, rgb, kind, tag, a, b, up, d, bf, tw, tf, asb = I) => { const [m, l] = along(a, b, up), c = part(type, rgb, type === 'IFCCOLUMN' ? 'Column' : 'Beam', kind, tag, [128, 58, 44]);[d, bf, tw, tf] = [d, bf, tw, tf].map(v => v * IN); box(c, at(m, 0, d / 2 - tf / 2), bf, tf, l, asb); box(c, at(m, 0, -d / 2 + tf / 2), bf, tf, l, asb); box(c, m, tw, d - 2 * tf, l, asb); };
   const xs = [0, 20, 40], ys = [0, 18], H = [12, 23], tilt = new THREE.Matrix4().makeTranslation(40 * FT, 18 * FT, 0).multiply(new THREE.Matrix4().makeRotationY(1 * IN / (23 * FT))).multiply(new THREE.Matrix4().makeTranslation(-40 * FT, -18 * FT, 0)), sag = new THREE.Matrix4().makeTranslation(0, 0, -1.5 * IN);
-  xs.forEach((x, i) => ys.forEach((y, j) => { const asb = i === 2 && j === 1 ? tilt : I; W('IFCCOLUMN', [150, 62, 44], 'W10x33', 'C' + (i * 2 + j + 1), V(x * FT, y * FT, IN), V(x * FT, y * FT, H[1] * FT), V(0, 1, 0), 9.73, 7.96, 0.29, 0.435, asb); const p = part('IFCPLATE', [120, 130, 134], 'Base plate', 'PL1x14', 'BP' + (i * 2 + j + 1), [110, 100, 95]); box(p, I.clone().makeTranslation(x * FT, y * FT, IN / 2), 14 * IN, 14 * IN, IN, I); for (const a of [-5, 5]) for (const b of [-5, 5]) { const s = part('IFCMECHANICALFASTENER', [205, 205, 195], 'Anchor rod', '3/4" F1554', '', [150, 150, 145]); box(s, I.clone().makeTranslation(x * FT + a * IN, y * FT + b * IN, 2 * IN), 0.75 * IN, 0.75 * IN, 4 * IN, I); } }));
-  let n = 0; for (const h of H) { const z = h * FT - 6.1 * IN, c = 5 * IN; for (const y of ys) for (let i = 0; i < 2; i++) W('IFCBEAM', [70, 116, 140], 'W12x26', 'B' + ++n, V(xs[i] * FT + c, y * FT, z), V(xs[i + 1] * FT - c, y * FT, z), V(0, 0, 1), 12.2, 6.49, 0.23, 0.38, h === 12 && y === 0 && i === 0 ? sag : I); for (const x of [0, 10, 20, 30, 40]) W('IFCBEAM', [84, 134, 158], x % 20 ? 'W8x18' : 'W12x26', 'B' + ++n, V(x * FT, 4 * IN, z), V(x * FT, 18 * FT - 4 * IN, z), V(0, 0, 1), x % 20 ? 8.14 : 12.2, x % 20 ? 5.25 : 6.49, 0.23, 0.35); }
+  xs.forEach((x, i) => ys.forEach((y, j) => { const asb = i === 2 && j === 1 ? tilt : I; W('IFCCOLUMN', [150, 62, 44], 'W10x33', 'C' + (i * 2 + j + 1), V(x * FT, y * FT, IN), V(x * FT, y * FT, H[1] * FT), V(0, 1, 0), 9.73, 7.96, 0.29, 0.435, asb); const p = part('IFCPLATE', OXIDE, 'Base plate', 'PL1x14', 'BP' + (i * 2 + j + 1), [110, 100, 95]); box(p, I.clone().makeTranslation(x * FT, y * FT, IN / 2), 14 * IN, 14 * IN, IN, I); for (const a of [-5, 5]) for (const b of [-5, 5]) { const s = part('IFCMECHANICALFASTENER', [205, 205, 195], 'Anchor rod', '3/4" F1554', '', [150, 150, 145]); box(s, I.clone().makeTranslation(x * FT + a * IN, y * FT + b * IN, 2 * IN), 0.75 * IN, 0.75 * IN, 4 * IN, I); } }));
+  let n = 0; for (const h of H) { const z = h * FT - 6.1 * IN, c = 5 * IN; for (const y of ys) for (let i = 0; i < 2; i++) W('IFCBEAM', OXIDE, 'W12x26', 'B' + ++n, V(xs[i] * FT + c, y * FT, z), V(xs[i + 1] * FT - c, y * FT, z), V(0, 0, 1), 12.2, 6.49, 0.23, 0.38, h === 12 && y === 0 && i === 0 ? sag : I); for (const x of [0, 10, 20, 30, 40]) W('IFCBEAM', OXIDE, x % 20 ? 'W8x18' : 'W12x26', 'B' + ++n, V(x * FT, 4 * IN, z), V(x * FT, 18 * FT - 4 * IN, z), V(0, 0, 1), x % 20 ? 8.14 : 12.2, x % 20 ? 5.25 : 6.49, 0.23, 0.35); }
   for (const [a, b] of [[V(0, 18 * FT, 0.3), V(20 * FT, 18 * FT, 11.2 * FT)], [V(20 * FT, 18 * FT, 0.3), V(0, 18 * FT, 11.2 * FT)]]) { const [m, l] = along(a, b, V(0, 1, 0)), c = part('IFCMEMBER', [186, 150, 70], 'Brace', 'HSS4x4x1/4', 'VB' + ++n, [128, 58, 44]); box(c, m, 4 * IN, 4 * IN, l - 1, I); }
   solids.push([I.clone().makeTranslation(20 * FT, 10 * FT, -0.1), 56 * FT, 36 * FT, 0.2, [150, 148, 142]], [I.clone().makeTranslation(20 * FT, 24 * FT, 6 * FT), 56 * FT, 8 * IN, 12 * FT, [168, 160, 146]]);
   const area = solids.map(([, x, y, z]) => 2 * (x * y + y * z + x * z)), P = [], K = [], G = [], q = V(), rnd = () => Math.random() - 0.5;
@@ -993,8 +1030,9 @@ async function sample() {
   if (M || C || jobs.M) return status('C', null); // a real file got in first
   await setModel({ classes, elems, origin: [0, 0, 0] }, 'Sample frame (made up)', 1); M.sample = true; setCloud(d, 'Sample scan (made up)', 1, 'm'); C.sample = true; place(); status('C', null); fit('In this sample, beam B1 sits 1 1/2" low and column C6 leans 1". Color the scan by distance from steel to find them.');
 }
+$('ver').textContent = 'v' + VERSION;
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll };
 sample().catch(e => fail('C', e));
 </script>
 </body>
