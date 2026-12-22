@@ -1,4 +1,4 @@
-# ScanFlow
+<h1 align="center"><img src="assets/scanflow.svg" alt="ScanFlow" width="550"></h1>
 
 **Compare structural steel with a laser scan in your browser.** Walk through the model and point cloud together, cut a section through a connection, and see where the scanned surfaces differ from the design.
 
