@@ -62,6 +62,14 @@ The detected scan plane is fitted from nearby points and highlighted with its ex
 
 **Limitations.** Very sparse scans may not have enough points within 18 inches of a click to fit a plane. Two wall planes plus one elevation point cannot distinguish a 180-degree flip on a near-symmetric foundation, or when both picked face normals point the opposite way; inspect the preview and re-pick the opposite side if the rest of the foundation appears rotated. Pitch and roll are only solved when the wall faces are flat and large enough to support them; otherwise the scan is kept level and a warning is shown.
 
+### Rotate the scan
+
+For a manual turn, use **Rotate scan** in **Line up**: enter an angle in degrees, choose **Vertical (Z)**, **X** or **Y**, then click **Rotate −** or **Rotate +**. The scan turns around its current centre. You can also select **Rotate** in the toolbar and drag left or right to turn the scan around the vertical axis interactively; hold **Shift** for finer turns and press **Esc** to leave the mode. Accepted turns behave like other moves: use **Undo move** to reverse them and **Save alignment** to keep them.
+
+### Manual placement in decimal feet
+
+Use **Manual alignment** in **Line up** when you have exact placement values from the model, such as the point-cloud insertion point and rotation shown in CAD properties. Enter **X**, **Y** and **Z** in decimal feet for where the scan file's `0,0,0` origin belongs in model coordinates, plus rotation about vertical in degrees, then click **Apply placement**. **Read current** fills the fields from the current placement so you can inspect or adjust it. Applied placements behave like other moves and can be reversed with **Undo move** or saved with **Save alignment**.
+
 ## Read the distance check
 
 Use **Distance from steel** and **Check distances** after alignment. The percentage shows how many sampled points **within 6 inches of steel** fall inside your tolerance. Points farther away are excluded. A high percentage can still hide a missing member or an area with sparse scan coverage.

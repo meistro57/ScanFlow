@@ -48,6 +48,8 @@ details{border-top:1px solid var(--line)}summary{font-size:19px;font-weight:600;
 .body{display:grid;gap:10px;padding-bottom:16px}
 .pad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pad button{padding:0 4px}
 .f{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 10px;align-items:center}
+input[type=number]{min-height:40px;border:1px solid var(--line);background:var(--field);border-radius:4px;padding:0 8px;width:100%}
+.row>input[type=number]{width:92px;flex:0 0 92px}
 #types label{display:flex;gap:10px;align-items:center;min-height:32px}#types span{flex:1;overflow-wrap:anywhere}#types i{font-style:normal;color:var(--soft)}
 .picks{margin:0;padding-inline-start:22px;font-size:14px}
 .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:6px;background:var(--c);vertical-align:-1px}
@@ -87,6 +89,17 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
     <p class="note" id="fitNote" role="status"></p>
     <div class="f"><label for="step">Nudge by</label><select id="step"><option value=".0625">1/16"</option><option value=".25">1/4"</option><option value="1" selected>1"</option><option value="12">1'-0</option><option value="120">10'-0</option></select></div>
     <div class="pad" id="nudge"></div>
+    <div class="f"><label for="rotDeg">Rotate scan</label><div class="row"><input type="number" id="rotDeg" value="5" step="0.1" min="-360" max="360" aria-label="Rotation angle in degrees"><select id="rotAxis" aria-label="Rotation axis"><option value="2" selected>Vertical (Z)</option><option value="0">X</option><option value="1">Y</option></select></div></div>
+    <div class="row"><button id="rotNeg">Rotate −</button><button id="rotPos">Rotate +</button></div>
+    <p class="note"><b>Manual alignment:</b> place the scan file's 0,0,0 origin at model coordinates in decimal feet and rotate about vertical. Use values taken from the model or CAD properties, or <b>Read current</b>.</p>
+    <div class="f">
+      <label for="manX">X (decimal ft)</label><input type="number" id="manX" step="0.0001" aria-label="Insertion point X in decimal feet">
+      <label for="manY">Y (decimal ft)</label><input type="number" id="manY" step="0.0001" aria-label="Insertion point Y in decimal feet">
+      <label for="manZ">Z (decimal ft)</label><input type="number" id="manZ" step="0.0001" aria-label="Insertion point Z in decimal feet">
+      <label for="manRot">Rotation (deg)</label><input type="number" id="manRot" value="0" step="0.01" aria-label="Rotation about vertical in degrees">
+    </div>
+    <div class="row"><button id="manApply" class="go" disabled>Apply placement</button><button id="manRead" disabled>Read current</button></div>
+    <p class="note" id="manNote" role="status"></p>
     <div class="row"><button id="undo" disabled>Undo move</button><button id="center">Center on steel</button></div>
     <div class="row"><button id="saveA">Save alignment</button><button id="loadA">Load</button><input type="file" id="fileA" accept=".json" hidden></div>
   </div></details>
@@ -131,7 +144,7 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
 <main id="stage">
   <p id="tip" role="status">Loading the 3D view…</p>
   <div id="tags"></div>
-  <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><button data-tool="hide" aria-pressed="false">Hide</button><button id="showAll" hidden>Show all</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
+  <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><button data-tool="hide" aria-pressed="false">Hide</button><button data-tool="rotate" aria-pressed="false">Rotate</button><button id="showAll" hidden>Show all</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
   <div id="drop" hidden>Drop the steel model and the scan here</div>
 </main>
 <dialog id="release" aria-labelledby="releaseTitle">
@@ -533,9 +546,17 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.1.0';
+const VERSION = '1.3.0';
 const CHANGELOG = [{
   version: VERSION, date: '2026-12-22', changes: [
+    'Added manual point-cloud placement from model coordinates in decimal feet (X, Y, Z insertion) and rotation about vertical, with Read current to fill the fields from the current placement.'
+  ]
+}, {
+  version: '1.2.0', date: '2026-12-22', changes: [
+    'Added a Rotate tool for turning the point cloud around its vertical axis by dragging, plus numeric rotate controls for exact angles around X, Y or vertical axes.'
+  ]
+}, {
+  version: '1.1.0', date: '2026-12-22', changes: [
     'Added the ScanFlow logo, a clickable version badge with dated release history and a direct GitHub Issues shortcut.',
     'Added guided concrete foundation alignment with six scan/model picks for X/Y walls and Z elevation, robust local plane fitting, preview, accept/cancel, reset and undo.'
   ]
@@ -554,7 +575,7 @@ const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey f
 for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
 const unit = v => UNITS.find(u => u[0] === v)[2];
 const tip = t => { $('tip').textContent = t; };
-const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.' };
+const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', rotate: 'Drag left or right to turn the scan around its centre. Hold Shift for fine turns. Esc leaves rotate mode.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.' };
 
 /* ---------- Bounds and views ---------- */
 const boxM = () => M && steel.visible ? M.box.clone() : new THREE.Box3();
@@ -722,8 +743,8 @@ function place() {
   else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); updateFoundUI(); view('iso'); redraw(); }
-function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('clearM').disabled = !M; $('clearC').disabled = !C; }
+function afterLoad() { place(); sectionUI(true); updateFoundUI(); if (M && C) readManual(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; $('clearM').disabled = !M; $('clearC').disabled = !C; }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
 /* ---------- Picking ---------- */
@@ -1115,20 +1136,22 @@ function sectionUI(reset) {
 
 /* ---------- Tools and input ---------- */
 function setTool(t) {
+  if (rotDrag) finishRotateDrag(false);
   if (picking(tool) && t !== tool) { steel.visible = $('showM').checked; cloud.visible = $('showC').checked; pending = null; }
   if (tool === 'walk' && t !== 'walk') orbit.target.copy(cam.position).addScaledVector(cam.getWorldDirection(V()), 6);
-  tool = t; if (t === 'walk') { setFlat(false); renderer.domElement.focus({ preventScroll: true }); } keys.clear(); orbit.enabled = t !== 'walk'; mStart = null;
+  tool = t; if (t === 'walk') { setFlat(false); renderer.domElement.focus({ preventScroll: true }); } keys.clear(); orbit.enabled = t !== 'walk' && t !== 'rotate'; mStart = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); $('pick').setAttribute('aria-pressed', t === 'align'); $('pick').textContent = t === 'align' ? 'Stop picking' : 'Pick matching points'; $('faces').setAttribute('aria-pressed', t === 'faces'); $('faces').textContent = t === 'faces' ? 'Stop picking' : 'Match faces';
-  if (t === 'found') foundPrompt(); else if (picking(t)) alignPrompt(); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
+  if (t === 'found') foundPrompt(); else if (picking(t)) alignPrompt(); else if (t === 'rotate' && !(M && C)) tip('Open the steel and the scan to rotate the cloud.'); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
 }
-const cv = renderer.domElement; let down = null;
-cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, far: false, b: e.button }; if (tool === 'walk') { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } });
+const cv = renderer.domElement; let down = null, rotDrag = null;
+cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, far: false, b: e.button }; if (tool === 'walk') { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } else if (tool === 'rotate' && e.button === 0) startRotateDrag(e); });
 cv.addEventListener('pointermove', e => {
   if (!down) return; if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) down.far = true;
+  if (tool === 'rotate' && rotDrag) { updateRotateDrag(e); return; }
   if (tool === 'walk' && down.far) { const r = new THREE.Euler().setFromQuaternion(cam.quaternion.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2)), 'YXZ'); r.y -= e.movementX * 0.0035; r.x = Math.max(-1.5, Math.min(1.5, r.x - e.movementY * 0.0035)); r.z = 0; cam.quaternion.setFromEuler(r).premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2)); lastMove = performance.now(); redraw(); }
 });
-cv.addEventListener('pointerup', e => { const d = down; down = null; if (d && !d.far && d.b === 0) click(e); });
-cv.addEventListener('pointercancel', () => { down = null; });
+cv.addEventListener('pointerup', e => { if (tool === 'rotate') { down = null; finishRotateDrag(true); return; } const d = down; down = null; if (d && !d.far && d.b === 0) click(e); });
+cv.addEventListener('pointercancel', () => { finishRotateDrag(false); down = null; });
 cv.addEventListener('dblclick', e => { if (tool !== 'orbit') return; aim(e); const h = pickAny(); if (h) { const s = h.point.clone().sub(orbit.target); orbit.target.add(s); cam.position.add(s); orbit.update(); redraw(); } });
 cv.addEventListener('wheel', e => { if (tool === 'walk') { e.preventDefault(); speed = Math.max(0.3, Math.min(40, speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); tip(`Speed ${ftin(speed, 1)} per second. ${TIPS.walk}`); } }, { passive: false });
 function click(e) {
@@ -1158,6 +1181,72 @@ function click(e) {
     else { const h = pickCloud(); if (!h) return tip('No scan point there. Zoom in and click on the scan.'); pairs.push({ m: pending, s: metersLocal(h.point) }); pending = null; }
     drawPairs(); alignPrompt();
   }
+}
+function rotationMatrix(center, axis, deg) {
+  const n = axis === 0 ? V(1, 0, 0) : axis === 1 ? V(0, 1, 0) : V(0, 0, 1);
+  const R = new THREE.Matrix4().makeRotationAxis(n, deg * Math.PI / 180);
+  return new THREE.Matrix4().makeTranslation(center.x, center.y, center.z).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z));
+}
+function rotateScan(axis, deg) {
+  if (!M || !C) return fit('Open the steel and the scan first.');
+  if (!Number.isFinite(deg) || Math.abs(deg) < 1e-9) return fit('Enter a non-zero rotation angle in degrees.');
+  foundClearPreview();
+  const c = boxC().getCenter(V()), m = rotationMatrix(c, axis, deg);
+  move(m.multiply(C.T)); drawPairs();
+  fit(`Turned the scan ${deg > 0 ? '+' : ''}${deg.toFixed(2)}° around ${axis === 2 ? 'the vertical axis' : axis === 0 ? 'X' : 'Y'}.`);
+}
+function startRotateDrag(e) {
+  if (!M || !C) return;
+  foundClearPreview();
+  rotDrag = { id: e.pointerId, x: e.clientX, T: C.T.clone(), c: boxC().getCenter(V()), deg: 0, moved: false };
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  cv.focus({ preventScroll: true });
+  tip('Drag left or right to turn the scan. Release to keep it; Esc cancels.');
+}
+function updateRotateDrag(e) {
+  if (!rotDrag) return;
+  const deg = (e.clientX - rotDrag.x) * (e.shiftKey ? 0.05 : 0.25);
+  rotDrag.deg = deg; rotDrag.moved = Math.abs(deg) > 0.005;
+  C.T.copy(rotationMatrix(rotDrag.c, 2, deg).multiply(rotDrag.T));
+  applyT();
+  tip(`Turning scan ${deg >= 0 ? '+' : ''}${deg.toFixed(2)}°. Release to keep; Esc cancels.`);
+}
+function finishRotateDrag(commit = true) {
+  if (!rotDrag) return;
+  const d = rotDrag; rotDrag = null; down = null;
+  try { if (cv.hasPointerCapture?.(d.id)) cv.releasePointerCapture(d.id); } catch {}
+  if (!commit || !d.moved) {
+    C.T.copy(d.T); applyT();
+    tip(TIPS.rotate);
+    return;
+  }
+  history.push(d.T); $('undo').disabled = false; remember(); drawPairs(); drawFound();
+  fit(`Turned the scan ${d.deg > 0 ? '+' : ''}${d.deg.toFixed(2)}° around the vertical axis.`);
+  tip(`${TIPS.rotate} Last turn: ${d.deg.toFixed(2)}°.`);
+}
+function readManual() {
+  if (!M || !C) return;
+  const e = worldT().elements, ft = 1 / 0.3048;
+  $('manX').value = (e[12] * ft).toFixed(4); $('manY').value = (e[13] * ft).toFixed(4); $('manZ').value = (e[14] * ft).toFixed(4);
+  $('manRot').value = (Math.atan2(e[1], e[0]) * 180 / Math.PI).toFixed(4);
+  const tilt = Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[8]) + Math.abs(e[9]) + Math.abs(e[10] - 1);
+  $('manNote').textContent = tilt > 1e-6 ? 'Current scan has pitch or roll; the fields show horizontal rotation only.' : `Read current placement: X ${$('manX').value}, Y ${$('manY').value}, Z ${$('manZ').value} ft, rotation ${$('manRot').value}°.`;
+}
+function manualT() {
+  const vals = ['manX', 'manY', 'manZ', 'manRot'].map(id => +$(id).value);
+  if (!vals.every(Number.isFinite)) return null;
+  const [x, y, z, rot] = vals, P = V(x, y, z).multiplyScalar(0.3048);
+  const W = new THREE.Matrix4().makeTranslation(P.x, P.y, P.z).multiply(new THREE.Matrix4().makeRotationZ(rot * Math.PI / 180));
+  return fromWorld(W.elements);
+}
+function applyManual() {
+  if (!M || !C) return;
+  const T = manualT();
+  if (!T) { $('manNote').textContent = 'Enter numeric X, Y, Z and rotation values.'; return; }
+  const vals = ['manX', 'manY', 'manZ', 'manRot'].map(id => $(id).value);
+  foundClearPreview(); move(T); drawPairs();
+  const text = `Applied placement: X ${vals[0]} ft, Y ${vals[1]} ft, Z ${vals[2]} ft, rotation ${vals[3]}°.`;
+  $('manNote').textContent = text; fit(text);
 }
 const typing = e => e.target.closest?.('input:not([type=range]),select,textarea');
 addEventListener('keydown', e => { if ($('release').open) { if (e.key === 'Escape') { e.preventDefault(); $('release').close(); } return; } if (e.key === 'Escape') { wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
@@ -1256,6 +1345,9 @@ function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptM
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
 $('fndStart').onclick = () => { if (tool === 'found') return setTool('orbit'); if (found.picks.length === 6 && !found.preview) return previewFound(); setTool('found'); };
 $('fndBack').onclick = foundBack; $('fndReset').onclick = foundReset; $('fndPreview').onclick = previewFound; $('fndAccept').onclick = acceptFound; $('fndCancel').onclick = cancelFound; $('fndTilt').onchange = () => { if (found.preview) previewFound(); };
+const rotateBy = s => rotateScan(+$('rotAxis').value, s * +$('rotDeg').value);
+$('rotNeg').onclick = () => rotateBy(-1); $('rotPos').onclick = () => rotateBy(1); $('rotDeg').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); rotateBy(1); } };
+$('manApply').onclick = applyManual; $('manRead').onclick = readManual; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); applyManual(); } };
 $('showAll').onclick = showAll;
 $('showM').onchange = () => { steel.visible = $('showM').checked; redraw(); }; $('showC').onchange = () => { cloud.visible = $('showC').checked; redraw(); }; $('showE').onchange = () => { steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; }); redraw(); };
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool); for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { if (tool === 'walk') setTool('orbit'); view(b.dataset.view); };
@@ -1287,7 +1379,7 @@ renderChangelog();
 $('ver').textContent = 'v' + VERSION;
 $('ver').onclick = () => $('release').showModal(); $('releaseClose').onclick = () => $('release').close(); $('release').addEventListener('click', e => { if (e.target === $('release')) $('release').close(); });
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, rotateScan, applyManual, readManual };
 sample().catch(e => fail('C', e));
 </script>
 </body>
