@@ -50,6 +50,18 @@ ScanFlow reads model and scan files in your browser. It loads 3D libraries and f
 
 If flat faces are hard to identify, start with **Pick matching points**. Spread the pairs across the structure. **Fine fit to steel** averages across the steel and can move the scan away from your chosen control faces. Skip it when those faces govern the alignment.
 
+### Concrete foundation alignment
+
+Use **Foundation alignment** to register an as-built concrete foundation from two wall faces and an elevation point. Pick the scan first, then the matching model face, for each axis in order:
+
+1. **X scan** and **X model** — a vertical concrete wall face on each, usually facing the same way.
+2. **Y scan** and **Y model** — a second wall facing a different way, roughly at right angles to X.
+3. **Z scan** and **Z model** — a known elevation point, such as the top of a wall or pad.
+
+The detected scan plane is fitted from nearby points and highlighted with its extent and normal. **Back**, **Reset** and **Redo from here** fix a bad pick without restarting. After the sixth pick, ScanFlow previews the rigid move and reports fit quality, wall angles, offsets and elevation error. **Accept alignment** commits it and **Undo move** reverses it; **Cancel preview** returns the scan while keeping the picks. The scan is never stretched or rewarped, so walls you did not use stay visibly out of square or shifted.
+
+**Limitations.** Very sparse scans may not have enough points within 18 inches of a click to fit a plane. Two wall planes plus one elevation point cannot distinguish a 180-degree flip on a near-symmetric foundation, or when both picked face normals point the opposite way; inspect the preview and re-pick the opposite side if the rest of the foundation appears rotated. Pitch and roll are only solved when the wall faces are flat and large enough to support them; otherwise the scan is kept level and a warning is shown.
+
 ## Read the distance check
 
 Use **Distance from steel** and **Check distances** after alignment. The percentage shows how many sampled points **within 6 inches of steel** fall inside your tolerance. Points farther away are excluded. A high percentage can still hide a missing member or an area with sparse scan coverage.
@@ -71,7 +83,17 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 | File | Purpose |
 | --- | --- |
 | [index.html](index.html) | Viewer, controls and file-reading worker |
+| [foundation-solver.mjs](foundation-solver.mjs) | Deterministic plane fitting and six-click foundation registration |
+| [assets/scanflow.svg](assets/scanflow.svg) | ScanFlow wordmark and logo |
+| [tests/foundation.test.mjs](tests/foundation.test.mjs) | Node tests for plane fits, rigid transforms, units and undo/reset |
 | `ifc-engine.js` and `laz-engine.js` | Base64-encoded WebAssembly for web-ifc 0.0.81 and laz-perf 0.0.7 |
 | [serve.sh](serve.sh) | Local Python server bound to the loopback interface |
+
+Run the deterministic foundation solver tests with Node 20 or newer:
+
+```bash
+node --test tests/foundation.test.mjs
+```
+
 
 Built with [three.js](https://github.com/mrdoob/three.js), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), [web-ifc](https://github.com/ThatOpen/engine_web-ifc) and [laz-perf](https://github.com/hobuinc/laz-perf), each under its own license.

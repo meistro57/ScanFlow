@@ -26,9 +26,18 @@ input[type=range]{width:100%;accent-color:var(--red);height:28px;margin:0}input[
 <body>
 <style>
 #panel{overflow-y:auto;padding:0 18px 28px;border-inline-end:1px solid var(--line)}
-claude-header{display:flex;align-items:center;gap:8px;padding:14px 0;min-height:64px}h1{font-size:32px;font-weight:700;flex:1}
-.ver{font:600 13px/1 "Barlow Semi Condensed",Barlow,sans-serif;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 8px;white-space:nowrap}
+claude-header{display:flex;align-items:center;gap:8px;padding:14px 0;min-height:64px}h1{font-size:32px;font-weight:700;flex:1}h1.brand{display:flex;align-items:center;min-width:0}h1.brand img{display:block;height:34px;width:auto;max-width:100%}
+.ver{font:600 13px/1 "Barlow Semi Condensed",Barlow,sans-serif;color:var(--soft);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 8px;min-height:0;white-space:nowrap;cursor:pointer}
+.ver:hover{border-color:var(--ink);color:var(--ink)}
 .iss{font-size:14px;font-weight:600;color:var(--red);text-decoration:none;white-space:nowrap}.iss:hover{text-decoration:underline}
+dialog#release{width:min(560px,calc(100vw - 32px));max-height:min(80vh,640px);border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0;box-shadow:0 20px 60px #0008}
+dialog#release::backdrop{background:#0008}
+.dlgHead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.dlgHead h2{flex:1;font-size:24px}.dlgHead button{min-height:34px;padding:0 10px;font-size:18px}
+#releaseList{overflow:auto;padding:4px 18px 18px;max-height:calc(80vh - 76px)}
+.rel{padding:14px 0;border-bottom:1px solid var(--line)}.rel:last-child{border-bottom:0}
+.rel h3{display:inline;font-size:20px;margin:0 10px 0 0}.rel time{color:var(--soft);font-size:14px}
+.rel ul{margin:8px 0 0;padding-inline-start:20px;font-size:14px}.rel li+li{margin-top:4px}
 .slot{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
 .slot h2{font-size:19px}.slot p,.note{margin:0;color:var(--soft);font-size:14px}.slot p b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>button{flex:1 1 auto}.row label{display:flex;gap:8px;align-items:center;min-height:32px}
@@ -45,7 +54,7 @@ details{border-top:1px solid var(--line)}summary{font-size:19px;font-weight:600;
 dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:4px 12px;font-size:14px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 </style>
 <div id="panel">
-  <claude-header><h1>ScanFlow</h1><span class="ver" id="ver" aria-label="Version"></span><a class="iss" href="https://github.com/meistro57/ScanFlow/issues" target="_blank" rel="noopener noreferrer">Issues</a></claude-header>
+  <claude-header><h1 class="brand"><img src="assets/scanflow.svg" alt="ScanFlow"></h1><button type="button" class="ver" id="ver" aria-label="Version and changelog" title="Show release history"></button><a class="iss" href="https://github.com/meistro57/ScanFlow/issues" target="_blank" rel="noopener noreferrer">Issues</a></claude-header>
 
   <section class="slot" id="slotM"><h2>Steel model</h2><p id="infoM">No model loaded.</p>
     <progress id="progM" max="1" value="0" hidden></progress>
@@ -82,6 +91,16 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
     <div class="row"><button id="saveA">Save alignment</button><button id="loadA">Load</button><input type="file" id="fileA" accept=".json" hidden></div>
   </div></details>
 
+  <details id="dFound"><summary>Foundation alignment</summary><div class="body">
+    <p class="note">Line up the concrete foundation on two wall faces and an elevation point. Pick the scan first, then the matching model face, for X, Y and Z.</p>
+    <p class="note" id="fndStep" role="status">Open a model and a scan, then start foundation picks.</p>
+    <ol id="fndList" class="picks"></ol>
+    <div class="row"><button id="fndStart" class="go" disabled>Start foundation picks</button><button id="fndBack" disabled>Back</button><button id="fndReset" disabled>Reset</button></div>
+    <div class="row"><button id="fndPreview" class="go" disabled>Preview alignment</button><button id="fndAccept" class="go" hidden>Accept alignment</button><button id="fndCancel" hidden>Cancel preview</button></div>
+    <p class="note" id="fndNote" role="status"></p>
+    <div class="row"><label><input type="checkbox" id="fndTilt" checked>Solve pitch and roll when wall faces are reliable</label></div>
+  </div></details>
+
   <details open><summary>Appearance</summary><div class="body">
     <div class="f"><label for="mode">Scan color</label><select id="mode"><option value="0">Scan photo color</option><option value="1">Intensity</option><option value="2">Height</option><option value="3">Distance from steel</option></select></div>
     <div id="devBox" hidden class="body" style="padding:0">
@@ -115,6 +134,10 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
   <div id="bar"><button data-tool="orbit" aria-pressed="true">Orbit</button><button data-tool="walk" aria-pressed="false">Walk</button><button data-tool="measure" aria-pressed="false">Measure</button><button data-tool="hide" aria-pressed="false">Hide</button><button id="showAll" hidden>Show all</button><i></i><button data-view="iso">3D</button><button data-view="top">Top</button><button data-view="front">Front</button><button data-view="side">Side</button><button id="flat" aria-pressed="false">Parallel</button><button id="snap">Snapshot</button></div>
   <div id="drop" hidden>Drop the steel model and the scan here</div>
 </main>
+<dialog id="release" aria-labelledby="releaseTitle">
+  <div class="dlgHead"><h2 id="releaseTitle">ScanFlow changelog</h2><button type="button" id="releaseClose" aria-label="Close changelog">×</button></div>
+  <div id="releaseList"></div>
+</dialog>
 
 <!-- ============================ WORKER: file reading ============================ -->
 <script type="text/x-worker" id="workerSource">
@@ -457,6 +480,7 @@ onmessage = async ({ data: d }) => {
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
+import { fitPlane, solveFoundation, addPick, dropPick, truncatePicks, clearPicks } from './foundation-solver.mjs';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), IN = 0.0254;
@@ -509,15 +533,28 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
+const CHANGELOG = [{
+  version: VERSION, date: '2026-12-22', changes: [
+    'Added the ScanFlow logo, a clickable version badge with dated release history and a direct GitHub Issues shortcut.',
+    'Added guided concrete foundation alignment with six scan/model picks for X/Y walls and Z elevation, robust local plane fitting, preview, accept/cancel, reset and undo.'
+  ]
+}, {
+  version: '1.0.0', date: '2026-12-21', changes: [
+    'First release of the browser viewer for IFC, GLB, OBJ and STL models with E57, LAS, LAZ, PLY and text scans.',
+    'Added face and point-pair alignment, fine fit, saved alignments, section box, measuring, distance checks and the built-in sample.',
+    'Added part hiding, oxide-red beams and plates, version display and a GitHub Issues shortcut.'
+  ]
+}];
 let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], mStart = null, busy = false, dirty = true;
+const found = { picks: [], preview: null, result: null, baseT: null, accepted: false, msg: null };
 const redraw = () => { dirty = true; };
 const hidden = new Set(), touched = new Set();
 const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
 for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
 const unit = v => UNITS.find(u => u[0] === v)[2];
 const tip = t => { $('tip').textContent = t; };
-const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.' };
+const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.' };
 
 /* ---------- Bounds and views ---------- */
 const boxM = () => M && steel.visible ? M.box.clone() : new THREE.Box3();
@@ -572,7 +609,7 @@ function draw(moving) {
 /* ---------- Model ---------- */
 function dropModel() {
   M?.worker?.terminate(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
-  hidden.clear(); touched.clear(); hideUI();
+  hidden.clear(); touched.clear(); hideUI(); resetFoundation();
   $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); redraw();
 }
 async function setModel(d, name, size, worker, unitName) {
@@ -641,7 +678,7 @@ function select(hit) {
 function addRows(rows) { for (const [k, v] of rows) if (v) $('sel').append(el('dt', k), el('dd', v)); }
 
 /* ---------- Point cloud ---------- */
-function dropCloud() { for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetPairs(); devText(''); fit(''); sectionUI(); redraw(); }
+function dropCloud() { for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetFoundation(); resetPairs(); devText(''); fit(''); sectionUI(); redraw(); }
 function setCloud(d, name, size, unitName) {
   dropCloud(); C = { ...d, name, size, T: new THREE.Matrix4(), dev: null };
   const dev = C.devArr = new Uint8Array(d.n).fill(255);
@@ -658,14 +695,19 @@ function cloudInfo() {
 }
 // C.T places the scan (in meters from its own origin) into the steel's space.
 function applyT() {
-  const k = unit($('unitC').value); cloud.matrix.copy(C.T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
+  const k = unit($('unitC').value), T = found.preview?.T || C.T;
+  cloud.matrix.copy(T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
   const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); sectionUI(); redraw();
 }
 const key = () => M && C ? `scanflow:${M.name}:${M.size}|${C.name}:${C.size}` : null;
 const worldT = () => { const k = unit($('unitC').value), o = C.origin.map(v => -v * k); return new THREE.Matrix4().makeTranslation(...M.origin).multiply(C.T).multiply(new THREE.Matrix4().makeTranslation(...o)); };
 function fromWorld(e) { const k = unit($('unitC').value); return new THREE.Matrix4().makeTranslation(...M.origin.map(v => -v)).multiply(new THREE.Matrix4().fromArray(e)).multiply(new THREE.Matrix4().makeTranslation(...C.origin.map(v => v * k))); }
 function remember() { try { const k = key(); if (k && !C.sample) localStorage.setItem(k, JSON.stringify({ unit: $('unitC').value, m: worldT().elements })); } catch {} }
-function move(T, keep = true) { if (keep) { history.push(C.T.clone()); $('undo').disabled = false; } C.T.copy(T); applyT(); remember(); }
+function move(T, keep = true) {
+  found.preview = null; found.result = null;
+  if (keep) { history.push(C.T.clone()); $('undo').disabled = false; }
+  C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI();
+}
 function centerT() { const k = unit($('unitC').value), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, C.lo[2]).multiplyScalar(k), m = M.box.getCenter(V()); return new THREE.Matrix4().makeTranslation(m.x - c.x, m.y - c.y, M.box.min.z - c.z); }
 function place() {
   if (!C) return; cloudInfo(); history = []; $('undo').disabled = true;
@@ -680,8 +722,8 @@ function place() {
   else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); buttons(); view('iso'); redraw(); }
-function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('clearM').disabled = !M; $('clearC').disabled = !C; }
+function afterLoad() { place(); sectionUI(true); updateFoundUI(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('clearM').disabled = !M; $('clearC').disabled = !C; }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
 /* ---------- Picking ---------- */
@@ -723,12 +765,12 @@ function dot(p, color, group) { const g = new THREE.BufferGeometry().setFromPoin
 function line(a, b, color, group) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; group.add(l); }
 function tag(p, text, group) { const b = el('b', text); $('tags').append(b); tags.push({ p, b, group }); }
 function placeTags() { for (const t of tags) { const q = t.p.clone().project(cam), on = q.z < 1 && q.z > -1; t.b.hidden = !on; if (on) t.b.style.transform = `translate(${(q.x + 1) / 2 * stage.clientWidth + 10}px,${(1 - q.y) / 2 * stage.clientHeight - 30}px)`; } }
-const gPairs = new THREE.Group(), gMeas = new THREE.Group(); marks.add(gPairs, gMeas);
+const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gFound = new THREE.Group(); marks.add(gPairs, gMeas, gFound);
 function wipe(g) { g.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); for (let k = tags.length - 1; k >= 0; k--) if (tags[k].group === g) { tags[k].b.remove(); tags.splice(k, 1); } }
 
 /* ---------- Line up from matching points ---------- */
 const metersLocal = p => p.clone().applyMatrix4(C.T.clone().invert()); // scene -> scan meters
-const picking = t => t === 'align' || t === 'faces';
+const picking = t => t === 'align' || t === 'faces' || t === 'found';
 function resetPairs() { pairs = []; faces = []; pending = null; if (picking(tool)) setTool('orbit'); drawPairs(); }
 function drawPairs() {
   wipe(gPairs); const list = $('pairs'); list.replaceChildren();
@@ -801,6 +843,213 @@ function solveFaces(fs, plumb) {
   return move.multiply(C.T);
 }
 
+const FOUND_STEPS = [
+  { axis: 'X', target: 'scan', kind: 'wall' }, { axis: 'X', target: 'model', kind: 'wall' },
+  { axis: 'Y', target: 'scan', kind: 'wall' }, { axis: 'Y', target: 'model', kind: 'wall' },
+  { axis: 'Z', target: 'scan', kind: 'elev' }, { axis: 'Z', target: 'model', kind: 'elev' }
+], AXIS_COLORS = { X: 0xe2694f, Y: 0x7cc4ff, Z: 0xf5cf3d };
+const foundAngle = (a, b) => Math.acos(Math.min(1, Math.abs(a.dot(b)))) * 180 / Math.PI;
+function foundScanPlane(at) {
+  if (!C) return { ok: false, reason: 'Open a scan first.' };
+  const k = unit($('unitC').value), o = metersLocal(at), R = 18 * IN, pts = [], b = new THREE.Box3();
+  for (const t of cloud.children) {
+    b.copy(t.geometry.boundingBox); b.min.multiplyScalar(k); b.max.multiplyScalar(k); if (b.distanceToPoint(o) > R) continue;
+    const p = t.geometry.attributes.position.array;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i] * k, y = p[i + 1] * k, z = p[i + 2] * k, dx = x - o.x, dy = y - o.y, dz = z - o.z;
+      if (dx * dx + dy * dy + dz * dz <= R * R) pts.push([x, y, z]);
+    }
+  }
+  const res = fitPlane(pts, { click: [o.x, o.y, o.z], radius: R });
+  if (!res.ok) return res;
+  return { ...res, pv: V(...res.p), nv: V(...res.n), extent: { ...res.extent, u: V(...res.extent.u), v: V(...res.extent.v) } };
+}
+function foundQuad(center, u, v, w, h, color) {
+  const hu = Math.max(w / 2, 0.0254), hv = Math.max(h / 2, 0.0254);
+  const corners = [center.clone().addScaledVector(u, -hu).addScaledVector(v, -hv), center.clone().addScaledVector(u, hu).addScaledVector(v, -hv), center.clone().addScaledVector(u, hu).addScaledVector(v, hv), center.clone().addScaledVector(u, -hu).addScaledVector(v, hv)];
+  const g = new THREE.BufferGeometry().setFromPoints(corners); g.setIndex([0, 1, 2, 0, 2, 3]);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthTest: false })); m.renderOrder = 6; m.raycast = () => {}; gFound.add(m);
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; gFound.add(l);
+}
+function foundTri(tri, color) {
+  const g = new THREE.BufferGeometry().setFromPoints(tri); g.setIndex([0, 1, 2]);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthTest: false })); m.renderOrder = 6; m.raycast = () => {}; gFound.add(m);
+}
+function drawFound() {
+  wipe(gFound);
+  if (C && M) {
+    const T = found.preview?.T || C.T;
+    for (const pk of found.picks) {
+      const color = AXIS_COLORS[pk.axis];
+      if (pk.kind === 'wall' && pk.target === 'scan') {
+        const p = pk.p.clone().applyMatrix4(T), n = pk.n.clone().transformDirection(T).normalize();
+        const u = pk.extent.u.clone().transformDirection(T).normalize(), v = pk.extent.v.clone().transformDirection(T).normalize();
+        foundQuad(p, u, v, pk.extent.width, pk.extent.height, color); line(p, p.clone().addScaledVector(n, Math.max(0.15, Math.min(0.4, pk.extent.major * 0.5))), color, gFound); tag(p, `${pk.axis} scan`, gFound);
+      } else if (pk.kind === 'wall') {
+        foundTri(pk.tri, color); line(pk.p, pk.p.clone().addScaledVector(pk.n, 0.25), color, gFound); tag(pk.p, `${pk.axis} model`, gFound);
+      } else if (pk.target === 'scan') {
+        const p = pk.p.clone().applyMatrix4(T); dot(p, color, gFound); line(p, p.clone().addScaledVector(V(0, 0, 1), 0.2), color, gFound); tag(p, 'Z scan', gFound);
+      } else {
+        dot(pk.p, color, gFound); line(pk.p, pk.p.clone().addScaledVector(V(0, 0, 1), 0.2), color, gFound); tag(pk.p, 'Z model', gFound);
+      }
+    }
+  }
+  redraw();
+}
+function foundNextText(s) {
+  if (s.axis === 'Z') return s.target === 'scan' ? 'Step 5 of 6: Z scan. Click a known elevation point on the scanned foundation, such as the top of a wall or pad.' : 'Step 6 of 6: Z model. Click the matching elevation point on the modeled concrete foundation.';
+  if (s.target === 'scan') return `Step ${s.axis === 'X' ? 1 : 3} of 6: ${s.axis} scan. Click the scanned concrete wall face for ${s.axis}${s.axis === 'Y' ? ', facing a different way from X' : ''}.`;
+  return `Step ${s.axis === 'X' ? 2 : 4} of 6: ${s.axis} model. Click the matching concrete wall face on the model.`;
+}
+function foundVisibility() {
+  if (tool !== 'found') return;
+  const next = FOUND_STEPS[found.picks.length];
+  if (found.preview || !next) { steel.visible = $('showM').checked; cloud.visible = $('showC').checked; return; }
+  steel.visible = next.target === 'model' && $('showM').checked;
+  cloud.visible = next.target === 'scan' && $('showC').checked;
+}
+function foundResultText(res, accepted) {
+  if (!C) return '';
+  const base = found.baseT || C.T, T = new THREE.Matrix4().fromArray(res.T), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, (C.lo[2] + C.hi[2]) / 2);
+  const d = c.clone().applyMatrix4(T).sub(c.clone().applyMatrix4(base));
+  const q = new THREE.Quaternion().setFromRotationMatrix(T).multiply(new THREE.Quaternion().setFromRotationMatrix(base).invert());
+  const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI, rr = res.residuals, rot = res.rotationDeg;
+  let s = `${accepted ? 'Accepted' : 'Preview'}: move scan centre X ${ftin(d.x)}, Y ${ftin(d.y)}, up ${ftin(d.z)}; turn ${ang.toFixed(2)}° (yaw ${rot.yaw.toFixed(2)}°, pitch ${rot.pitch.toFixed(2)}°, roll ${rot.roll.toFixed(2)}°). X wall ${rr.xNormalDeg.toFixed(2)}°, Y wall ${rr.yNormalDeg.toFixed(2)}° off square; offsets X ${ftin(rr.xOffsetM, 64)}, Y ${ftin(rr.yOffsetM, 64)}; elevation ${ftin(rr.zM, 64)}.`;
+  if (res.warnings?.length) s += ' ' + res.warnings.join(' ');
+  return s;
+}
+function foundStatusText() {
+  const picks = found.picks, next = FOUND_STEPS[picks.length];
+  const base = found.preview ? 'Preview shown. Accept alignment to keep it, cancel preview to return the scan, or use Back to change a pick.'
+    : picks.length === 6 ? 'Six references picked. Preview the alignment or use Back to change a pick.'
+    : tool === 'found' && next ? foundNextText(next)
+    : !M || !C ? 'Open a model and a scan, then start foundation picks.'
+    : next ? `Next: ${next.axis} ${next.target}${next.kind === 'wall' ? ' wall face' : ' elevation'}. Start foundation picks to continue.`
+    : 'Pick the scan first, then the model face, for X, Y and Z.';
+  if (!found.msg) return base;
+  return found.msg.bad || !next ? found.msg.text : `${found.msg.text} ${foundNextText(next)}`;
+}
+function updateFoundUI() {
+  const picks = found.picks, list = $('fndList'); list.replaceChildren();
+  picks.forEach((pk, i) => {
+    const step = FOUND_STEPS[i], li = el('li', pk.kind === 'wall'
+      ? `${step.axis} ${step.target} wall: ${pk.target === 'scan' ? `${pk.count.toLocaleString()} points, flat to ${ftin(pk.rms, 64)}` : (pk.elem?.type || 'model face')}`
+      : `${step.axis} ${step.target} elevation point`);
+    if (pk.target === 'model' && pk.elem?.name && pk.kind === 'wall') li.textContent += `, ${pk.elem.name}`;
+    const b = el('button', 'Redo from here'); b.style.minHeight = '32px'; b.onclick = () => foundRedo(i); li.append(' ', b); list.append(li);
+  });
+  const p = $('fndStep');
+  p.classList.toggle('err', !!found.msg?.bad);
+  p.textContent = foundStatusText();
+  $('fndNote').textContent = found.result ? foundResultText(found.result, found.accepted) : '';
+  buttons();
+}
+function setFoundMsg(text, bad = true) { found.msg = { text, bad }; tip(text); updateFoundUI(); }
+function foundClearPreview() {
+  if (!found.preview) return;
+  found.preview = null; found.result = null; found.baseT = null; found.accepted = false;
+  if (C) applyT();
+}
+function resetFoundation() {
+  foundClearPreview(); found.picks = clearPicks(); found.result = null; found.baseT = null; found.accepted = false; found.msg = null;
+  wipe(gFound); updateFoundUI();
+}
+function foundPrompt() {
+  foundVisibility();
+  tip(foundStatusText());
+  updateFoundUI();
+}
+function previewFound() {
+  if (found.picks.length < 6 || !M || !C) return;
+  const base = C.T.clone();
+  if (found.preview) { found.preview = null; found.result = null; applyT(); }
+  const [xs, xm, ys, ym, zs, zm] = found.picks;
+  const res = solveFoundation({
+    x: { scan: { p: xs.p.toArray(), n: xs.n.toArray(), quality: xs.quality }, model: { p: xm.p.toArray(), n: xm.n.toArray() } },
+    y: { scan: { p: ys.p.toArray(), n: ys.n.toArray(), quality: ys.quality }, model: { p: ym.p.toArray(), n: ym.n.toArray() } },
+    z: { scan: zs.p.toArray(), model: zm.p.toArray() }
+  }, { allowTilt: $('fndTilt').checked });
+  if (!res.ok) {
+    found.preview = null; found.result = null; found.baseT = null; found.accepted = false; found.msg = { text: `Cannot preview: ${res.error}`, bad: true };
+    drawFound(); foundVisibility(); updateFoundUI(); tip(found.msg.text); return;
+  }
+  found.baseT = base; found.preview = { T: new THREE.Matrix4().fromArray(res.T), res }; found.result = res; found.accepted = false; found.msg = null;
+  applyT();
+  if (tool === 'found') setTool('orbit');
+  drawFound(); foundVisibility(); updateFoundUI();
+  tip('Preview shown. Use Accept alignment to keep it or Cancel preview to return the scan.');
+}
+function acceptFound() {
+  if (!found.preview) return;
+  const T = found.preview.T.clone(), res = found.result, base = found.baseT;
+  found.preview = null; found.result = null;
+  move(T);
+  found.baseT = base; found.result = res; found.accepted = true; found.msg = null;
+  if (tool === 'found') setTool('orbit');
+  drawFound(); updateFoundUI();
+  tip('Foundation alignment accepted. Use Undo move to revert it.');
+}
+function cancelFound() {
+  if (!found.preview) return;
+  foundClearPreview(); drawFound(); foundVisibility(); updateFoundUI();
+  tip('Preview canceled. The scan is back where it was; the picks are kept.');
+}
+function foundBack() {
+  if (!found.picks.length) return;
+  foundClearPreview(); found.picks = dropPick(found.picks); found.result = null; found.baseT = null; found.accepted = false; found.msg = null;
+  if (tool !== 'found') setTool('found');
+  drawFound(); foundPrompt();
+}
+function foundRedo(k) {
+  if (!(k >= 0 && k < found.picks.length)) return;
+  foundClearPreview(); found.picks = truncatePicks(found.picks, k); found.result = null; found.baseT = null; found.accepted = false; found.msg = null;
+  if (tool !== 'found') setTool('found');
+  drawFound(); foundPrompt();
+}
+function foundReset() {
+  foundClearPreview(); found.picks = clearPicks(); found.result = null; found.baseT = null; found.accepted = false; found.msg = null;
+  if (tool === 'found') { drawFound(); foundPrompt(); } else { drawFound(); updateFoundUI(); }
+  tip('Foundation picks reset.');
+}
+function foundClick() {
+  if (found.preview) return tip('Preview is showing. Accept, cancel or use Back before picking again.');
+  if (found.picks.length >= 6) return tip('Six references picked. Preview the alignment or use Back to change a pick.');
+  const step = FOUND_STEPS[found.picks.length], axis = step.axis;
+  if (step.target === 'scan') {
+    const h = pickCloud();
+    if (!h) return setFoundMsg(step.kind === 'wall' ? `No scan point there. Click the middle of the ${axis} concrete wall face.` : 'No scan point there. Click a known elevation point on the scanned foundation.');
+    if (step.kind === 'wall') {
+      const f = foundScanPlane(h.point);
+      if (!f.ok) return setFoundMsg(`${axis} scan: ${f.reason}`);
+      if (axis === 'Y' && found.picks[0] && foundAngle(f.nv, found.picks[0].n) < 15) return setFoundMsg('That wall faces the same way as the X wall. Pick a second wall facing a different way.');
+      const n = f.nv.clone(); if (n.clone().transformDirection(C.T).dot(ray.ray.direction) > 0) n.negate();
+      found.picks = addPick(found.picks, { axis, target: 'scan', kind: 'wall', p: f.pv.clone(), n, count: f.count, rms: f.rms, ratio: f.ratio, extent: f.extent, quality: { rms: f.rms, extent: { minor: f.extent.minor, major: f.extent.major, width: f.extent.width, height: f.extent.height }, count: f.count }, warnings: f.warnings || [] });
+      found.msg = f.warnings?.length ? { text: `${axis} scan: ${f.warnings.join(' ')}`, bad: false } : null;
+    } else {
+      found.picks = addPick(found.picks, { axis, target: 'scan', kind: 'elev', p: metersLocal(h.point).clone() }); found.msg = null;
+    }
+  } else {
+    const h = pickSteel();
+    if (!h) return setFoundMsg(step.kind === 'wall' ? `No model face there. Click the matching ${axis} concrete wall face on the model.` : 'No model point there. Click the matching elevation point on the modeled concrete foundation.');
+    const id = elementAt(h.object, h.face.a)[0], elem = M.elems?.[id];
+    if (elem?.type && /beam|column|member|fastener|rebar|reinforc/i.test(elem.type)) return setFoundMsg(`That is ${elem.type.replace(/^IFC/i, '')} steel. Pick the concrete face or point instead.`);
+    if (step.kind === 'wall') {
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();
+      if (n.dot(ray.ray.direction) > 0) n.negate();
+      if (Math.abs(n.z) > 0.5) return setFoundMsg(`${axis} model: that face points up or down. Pick a vertical concrete wall face.`);
+      const pos = h.object.geometry.attributes.position, tri = [h.face.a, h.face.b, h.face.c].map(i => V().fromBufferAttribute(pos, i).applyMatrix4(h.object.matrixWorld));
+      if (tri[0].clone().sub(tri[1]).cross(tri[2].clone().sub(tri[1])).length() < 1e-7) return setFoundMsg(`${axis} model: that face is degenerate. Pick a wider concrete wall face.`);
+      if (axis === 'Y' && found.picks[1] && foundAngle(n, found.picks[1].n) < 15) return setFoundMsg('That model wall faces the same way as the X wall. Pick a second wall facing a different way.');
+      found.picks = addPick(found.picks, { axis, target: 'model', kind: 'wall', p: h.point.clone(), n, elem, tri, count: 0, rms: 0 });
+    } else {
+      found.picks = addPick(found.picks, { axis, target: 'model', kind: 'elev', p: h.point.clone(), elem });
+    }
+    found.msg = null;
+  }
+  if (found.picks.length === 6) previewFound();
+  else { drawFound(); foundPrompt(); }
+}
+
 /* ---------- Fine fit: slide the scan onto the nearest steel surfaces ---------- */
 const hitA = { point: V(), distance: 0, faceIndex: 0 };
 function nearest(p, max) { let best = max, at = null; for (const m of M.classes) { if (!m.visible || !m.geometry.boundsTree) continue; const h = m.geometry.boundsTree.closestPointToPoint(p, hitA, 0, best); if (h && h.distance < best) { best = h.distance; at = (at || V()).copy(h.point); } } return at ? { d: best, at } : null; }
@@ -870,7 +1119,7 @@ function setTool(t) {
   if (tool === 'walk' && t !== 'walk') orbit.target.copy(cam.position).addScaledVector(cam.getWorldDirection(V()), 6);
   tool = t; if (t === 'walk') { setFlat(false); renderer.domElement.focus({ preventScroll: true }); } keys.clear(); orbit.enabled = t !== 'walk'; mStart = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); $('pick').setAttribute('aria-pressed', t === 'align'); $('pick').textContent = t === 'align' ? 'Stop picking' : 'Pick matching points'; $('faces').setAttribute('aria-pressed', t === 'faces'); $('faces').textContent = t === 'faces' ? 'Stop picking' : 'Match faces';
-  if (picking(t)) alignPrompt(); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
+  if (t === 'found') foundPrompt(); else if (picking(t)) alignPrompt(); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
 }
 const cv = renderer.domElement; let down = null;
 cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, far: false, b: e.button }; if (tool === 'walk') { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } });
@@ -885,6 +1134,7 @@ cv.addEventListener('wheel', e => { if (tool === 'walk') { e.preventDefault(); s
 function click(e) {
   aim(e);
   if (tool === 'orbit' || tool === 'walk') { const s = steel.visible ? pickSteel() : null, c = s && pickCloud(); select(s && !(c && c.distance < s.distance - 0.15) ? s : null); }
+  else if (tool === 'found') foundClick();
   else if (tool === 'hide') {
     const h = pickSteel(); if (!h) return tip('No steel there. Click a steel part to hide it.');
     hideElement(h);
@@ -910,7 +1160,7 @@ function click(e) {
   }
 }
 const typing = e => e.target.closest?.('input:not([type=range]),select,textarea');
-addEventListener('keydown', e => { if (e.key === 'Escape') { wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
+addEventListener('keydown', e => { if ($('release').open) { if (e.key === 'Escape') { e.preventDefault(); $('release').close(); } return; } if (e.key === 'Escape') { wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
 
 /* ---------- Opening files ---------- */
@@ -988,7 +1238,7 @@ $('openM').onclick = () => $('fileM').click(); $('openC').onclick = () => $('fil
 for (const i of ['fileM', 'fileC', 'fileA']) $(i).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
 $('clearM').onclick = () => { dropModel(); if (C) place(); buttons(); }; $('clearC').onclick = () => { dropCloud(); buttons(); };
 $('unitM').onchange = () => setModel(M.base, M.name, M.size, null, $('unitM').value);
-$('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetPairs(); if (M) { C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
+$('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetFoundation(); resetPairs(); if (M) { C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
 $('faces').onclick = () => setTool(tool === 'faces' ? 'orbit' : 'faces'); $('clearFaces').onclick = () => { faces = []; pending = null; drawPairs(); if (picking(tool)) alignPrompt(); };
 $('solveF').onclick = () => {
   const T = solveFaces(faces, $('plumb').checked), lk = lockedDirs(); if (picking(tool)) setTool('orbit'); move(T); drawPairs();
@@ -1004,6 +1254,8 @@ $('saveA').onclick = () => save('scan-alignment.json', JSON.stringify({ app: 'Sc
 for (const [t, a, s] of [['X +', 0, 1], ['Y +', 1, 1], ['Up', 2, 1], ['Turn L', 3, 1], ['X -', 0, -1], ['Y -', 1, -1], ['Down', 2, -1], ['Turn R', 3, -1]]) { const b = el('button', t); b.onclick = () => { const m = new THREE.Matrix4(); if (a < 3) { const v = [0, 0, 0]; v[a] = s * $('step').value * IN; m.makeTranslation(...v); } else { const c = boxC().getCenter(V()), st = +$('step').value, deg = st < 0.2 ? 0.05 : st < 1 ? 0.25 : st < 12 ? 1 : st < 100 ? 15 : 90; m.makeTranslation(c.x, c.y, 0).multiply(new THREE.Matrix4().makeRotationZ(s * deg * Math.PI / 180)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, 0)); fit(`Turned ${deg}°.`); } move(m.multiply(C.T)); drawPairs(); }; $('nudge').append(b); }
 function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptMat.uniforms.size.value = ($('psize').value / 7) ** 1.6 * 0.02; ptMat.uniforms.tol.value = $('tol').value * IN; $('devBox').hidden = m !== 3; const o = $('opacity').value / 100; steelMat.opacity = o; steelMat.transparent = o < 1; steelMat.depthWrite = o > 0.6; edgeMat.opacity = Math.max(0.12, 0.55 * o); if (steelMat.vertexColors === $('primer').checked) { steelMat.vertexColors = !$('primer').checked; steelMat.color.set($('primer').checked ? 0x9c3a26 : 0xffffff); steelMat.needsUpdate = true; } if (m === 3) { if (C?.dev) devSummary(); else if (!busy) devText('Compares every scan point with the nearest steel surface.'); } redraw(); }
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
+$('fndStart').onclick = () => { if (tool === 'found') return setTool('orbit'); if (found.picks.length === 6 && !found.preview) return previewFound(); setTool('found'); };
+$('fndBack').onclick = foundBack; $('fndReset').onclick = foundReset; $('fndPreview').onclick = previewFound; $('fndAccept').onclick = acceptFound; $('fndCancel').onclick = cancelFound; $('fndTilt').onchange = () => { if (found.preview) previewFound(); };
 $('showAll').onclick = showAll;
 $('showM').onchange = () => { steel.visible = $('showM').checked; redraw(); }; $('showC').onchange = () => { cloud.visible = $('showC').checked; redraw(); }; $('showE').onchange = () => { steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; }); redraw(); };
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool); for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { if (tool === 'walk') setTool('orbit'); view(b.dataset.view); };
@@ -1030,9 +1282,12 @@ async function sample() {
   if (M || C || jobs.M) return status('C', null); // a real file got in first
   await setModel({ classes, elems, origin: [0, 0, 0] }, 'Sample frame (made up)', 1); M.sample = true; setCloud(d, 'Sample scan (made up)', 1, 'm'); C.sample = true; place(); status('C', null); fit('In this sample, beam B1 sits 1 1/2" low and column C6 leans 1". Color the scan by distance from steel to find them.');
 }
+function renderChangelog() { const box = $('releaseList'); box.replaceChildren(); for (const r of CHANGELOG) { const sec = el('section', '', { className: 'rel' }); sec.append(el('h3', 'v' + r.version), el('time', r.date, { dateTime: r.date })); const ul = el('ul'); for (const c of r.changes) ul.append(el('li', c)); sec.append(ul); box.append(sec); } }
+renderChangelog();
 $('ver').textContent = 'v' + VERSION;
+$('ver').onclick = () => $('release').showModal(); $('releaseClose').onclick = () => $('release').close(); $('release').addEventListener('click', e => { if (e.target === $('release')) $('release').close(); });
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick };
 sample().catch(e => fail('C', e));
 </script>
 </body>
