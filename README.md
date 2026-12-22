@@ -13,6 +13,11 @@ ScanFlow opens with a simulated steel frame and scan. Can you spot the low beam 
 3. Set **Tolerance** to **1/2"** and click **Check distances**.
 4. Drag to orbit, right-drag to pan and scroll to zoom. Click a steel member to inspect its mark and section.
 
+
+<img width="2324" height="1718" alt="image" src="https://github.com/user-attachments/assets/115bcd8f-06b3-4118-88d9-e4119e0069f5" />
+
+
+
 <details>
 <summary>Check your findings</summary>
 
