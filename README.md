@@ -2,7 +2,7 @@
 
 **Compare structural steel with a laser scan in your browser.** Walk through the model and point cloud together, cut a section through a connection, and see where the scanned surfaces differ from the design.
 
-[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [GitHub Pages](#publish-with-github-pages)
+[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [Open from Cloud](#open-from-cloud) · [Portable projects](#portable-projects) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [GitHub Pages](#publish-with-github-pages)
 
 ## Try the sample
 
@@ -35,9 +35,31 @@ cd ScanFlow
 bash serve.sh
 ```
 
-Open [localhost:8090](http://localhost:8090/) or the URL printed in the terminal if that port is busy. Use `bash serve.sh 9000` to request another port. Press **Ctrl+C** to stop the server.
+Open [localhost:8090](http://localhost:8090/) or the URL printed in the terminal if that port is busy. Use `bash serve.sh 9000` to request another port. Pass `--connector` (`bash serve.sh --connector`) to also start the optional loopback-only local cloud connector (`127.0.0.1:8091`) for providers that block browser CORS. Press **Ctrl+C** to stop the server.
 
 ScanFlow reads model and scan files in your browser. It loads 3D libraries and fonts from the internet, even when you run it locally. No build step is required.
+
+## Open from Cloud
+
+Click **From cloud** under **Steel model** or **Point cloud** to open files from authorized cloud-storage links without manual transfers where providers permit direct retrieval:
+
+- **Direct HTTPS (including APS/S3 pre-signed URLs, Cloudflare R2, GCS, Azure Blob, GitHub Raw):** streams directly in the browser with progress, transfer speed, cancellation, HTTP Range resume and OPFS disk buffering for large files (> 64 MB).
+- **Google Drive:** paste a shared file link. Because Google Drive blocks cross-origin browser `fetch()` (CORS), stream directly using the optional local connector (`bash serve.sh --connector` or `node cloud-connector.mjs`), supply an optional session-only read-only Google Drive API key (held in memory only, never saved or exported), or use the one-click **Download in browser** + **Import downloaded file** fallback.
+- **Autodesk Drive (`autode.sk` / `drive.autodesk.com`):** Autodesk Drive public share links open an interactive web viewer rather than a public direct-download endpoint and block cross-origin browser requests. ScanFlow recognizes Autodesk Drive links automatically, opens the share page for authorized download (respecting owner permissions and passwords), and lets you import the downloaded file immediately. Pre-signed APS OSS / S3 URLs stream directly via Direct HTTPS.
+- **Dropbox & Microsoft OneDrive:** detected automatically; stream public download links via the optional local connector or use the one-click browser download + import fallback.
+
+ScanFlow validates file headers before parsing (rejecting HTML viewer, sign-in or error pages immediately), never sends private links to third-party CORS proxies, and keeps recent cloud links **off by default** (strictly opt-in). See [docs/cloud-import-and-projects.md](docs/cloud-import-and-projects.md) for provider details, connector security protections and large-file architecture.
+
+## Portable projects
+
+Expand **Project** in the side panel to save or reopen a versioned **`.scanflow.json`** project manifest containing:
+
+- Model and point-cloud references, units, origins and fast SHA-256 sample fingerprints.
+- Accepted rigid alignment transform and alignment method.
+- Visibility toggles, hidden steel parts, hidden IFC classes and appearance settings.
+- Perspective or orthographic camera position and target, section box, measurements, inspection notes, distance-check tolerance and automatic foundation alignment summaries.
+
+Private cloud share URLs are **excluded by default** on export; check **Include cloud share URLs in export** only when sharing a project with an authorized teammate. API keys and credentials are never exported. When reopening a project, ScanFlow checks file identities and warns before applying a saved alignment to changed geometry. Existing `scan-alignment.json` files continue to work seamlessly.
 
 ## File formats
 
@@ -112,21 +134,28 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 | File | Purpose |
 | --- | --- |
 | [index.html](index.html) | Viewer, controls and file-reading worker |
+| [cloud-import.mjs](cloud-import.mjs) | Extensible cloud provider adapters, streaming downloader, OPFS buffering, content validation and file fingerprinting |
+| [cloud-connector.mjs](cloud-connector.mjs) | Optional loopback-only, SSRF-hardened local connector for CORS-restricted cloud hosts |
+| [project-manifest.mjs](project-manifest.mjs) | Versioned `.scanflow.json` portable project serializer, privacy sanitizer and file-change detector |
 | [foundation-auto.mjs](foundation-auto.mjs) | Automatic concrete isolation, feature extraction and rigid foundation registration |
 | [foundation-auto-worker.mjs](foundation-auto-worker.mjs) | Background ES module Web Worker for automatic foundation registration |
 | [foundation-solver.mjs](foundation-solver.mjs) | Deterministic plane fitting and six-click foundation registration |
 | [assets/scanflow.svg](assets/scanflow.svg) | ScanFlow wordmark and logo |
+| [docs/cloud-import-and-projects.md](docs/cloud-import-and-projects.md) | Cloud provider research, connector security model, portable project format and large-file architecture |
 | [docs/auto-foundation-alignment.md](docs/auto-foundation-alignment.md) | Automatic foundation recognition algorithms, benchmarks, limitations and roadmap hooks |
+| [tests/cloud-import.test.mjs](tests/cloud-import.test.mjs) | Node tests for cloud providers, header validation, streaming, cancellation, Range resume and memory |
+| [tests/cloud-connector.test.mjs](tests/cloud-connector.test.mjs) | Node tests for connector SSRF/redirect/origin/size protections and Range streaming |
+| [tests/project-manifest.test.mjs](tests/project-manifest.test.mjs) | Node tests for portable project manifests, privacy scrubbing and file-change detection |
 | [tests/foundation.test.mjs](tests/foundation.test.mjs) | Node tests for plane fits, rigid transforms, units and undo/reset |
 | [tests/auto-foundation.test.mjs](tests/auto-foundation.test.mjs) | Node tests and benchmarks for automatic foundation registration |
 | [tests/synthetic-foundations.mjs](tests/synthetic-foundations.mjs) | Synthetic concrete foundation and laser-scan dataset generator |
 | `ifc-engine.js` and `laz-engine.js` | Base64-encoded WebAssembly for web-ifc 0.0.81 and laz-perf 0.0.7 |
-| [serve.sh](serve.sh) | Local Python server bound to the loopback interface |
+| [serve.sh](serve.sh) | Local Python server bound to the loopback interface (optional `--connector` flag) |
 
-Run the deterministic foundation solver and auto-registration tests with Node 20 or newer:
+Run all deterministic Node tests (Node 20 or newer):
 
 ```bash
-node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs
+node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs tests/cloud-import.test.mjs tests/cloud-connector.test.mjs tests/project-manifest.test.mjs
 ```
 
 

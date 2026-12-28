@@ -30,11 +30,17 @@ claude-header{display:flex;align-items:center;gap:8px;padding:14px 0;min-height:
 .ver{font:600 13px/1 "Barlow Semi Condensed",Barlow,sans-serif;color:var(--soft);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 8px;min-height:0;white-space:nowrap;cursor:pointer}
 .ver:hover{border-color:var(--ink);color:var(--ink)}
 .iss{font-size:14px;font-weight:600;color:var(--red);text-decoration:none;white-space:nowrap}.iss:hover{text-decoration:underline}
-dialog#release{width:min(560px,calc(100vw - 32px));max-height:min(80vh,640px);border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0;box-shadow:0 20px 60px #0008}
-dialog#release::backdrop{background:#0008}
+dialog#release,dialog.modal{width:min(580px,calc(100vw - 32px));max-height:min(86vh,720px);border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0;box-shadow:0 20px 60px #0008}
+dialog#release::backdrop,dialog.modal::backdrop{background:#0008}
 .dlgHead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
 .dlgHead h2{flex:1;font-size:24px}.dlgHead button{min-height:34px;padding:0 10px;font-size:18px}
-#releaseList{overflow:auto;padding:4px 18px 18px;max-height:calc(80vh - 76px)}
+#releaseList,.dlgBody{overflow:auto;padding:12px 18px 18px;max-height:calc(86vh - 76px);display:grid;gap:10px}
+#releaseList{display:block;padding-top:4px}
+input[type=text],input[type=url],input[type=password]{min-height:40px;border:1px solid var(--line);background:var(--field);border-radius:4px;padding:0 10px;width:100%}
+.cloudCard{padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--field);display:grid;gap:6px;font-size:13px}
+.cloudRecent{display:grid;gap:6px;max-height:140px;overflow:auto}.recentItem{display:flex;gap:8px;align-items:center;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--field);font-size:13px}.recentItem .meta{flex:1;min-width:0;overflow:hidden}.recentItem b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recentItem small{color:var(--soft);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recentItem button{min-height:28px;padding:0 8px;font-size:12px;flex:none}
+.btnLink{display:inline-flex;align-items:center;justify-content:center;min-height:40px;border:1px solid var(--line);background:var(--field);border-radius:4px;padding:0 12px;color:var(--ink);text-decoration:none;font-weight:500;flex:1 1 auto}.btnLink:hover{border-color:var(--ink)}
+.projFileRow{display:flex;gap:6px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--field);font-size:13px}.projFileRow .meta{flex:1;min-width:0}.projFileRow b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.projFileRow button{min-height:28px;padding:0 8px;font-size:12px;flex:none}
 .rel{padding:14px 0;border-bottom:1px solid var(--line)}.rel:last-child{border-bottom:0}
 .rel h3{display:inline;font-size:20px;margin:0 10px 0 0}.rel time{color:var(--soft);font-size:14px}
 .rel ul{margin:8px 0 0;padding-inline-start:20px;font-size:14px}.rel li+li{margin-top:4px}
@@ -70,18 +76,35 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
 
   <section class="slot" id="slotM"><h2>Steel model</h2><p id="infoM">No model loaded.</p>
     <progress id="progM" max="1" value="0" hidden></progress>
-    <div class="row"><button id="openM" class="go">Open model</button><button id="clearM">Remove</button></div>
+    <div class="row"><button id="openM" class="go">Open model</button><button id="cloudM">From cloud</button><button id="clearM">Remove</button></div>
     <div class="f" id="unitRowM" hidden><label for="unitM">File units</label><select id="unitM"></select></div>
     <p>IFC2x3 or IFC4 from Advance Steel. Also GLB, OBJ, STL.</p></section>
 
   <section class="slot" id="slotC"><h2>Point cloud</h2><p id="infoC">No scan loaded.</p>
     <progress id="progC" max="1" value="0" hidden></progress>
-    <div class="row"><button id="openC" class="go">Open scan</button><button id="clearC">Remove</button></div>
+    <div class="row"><button id="openC" class="go">Open scan</button><button id="cloudC">From cloud</button><button id="clearC">Remove</button></div>
     <div class="f"><label for="unitC">File units</label><select id="unitC"></select>
       <label for="budget">Keep up to</label><select id="budget"><option value="2e6">2 million points</option><option value="5e6" selected>5 million points</option><option value="1.5e7">15 million points</option><option value="3e7">30 million points</option></select></div>
     <p>E57, LAS, LAZ, PLY, PTS, XYZ. Files stay on this computer.</p></section>
   <input type="file" id="fileM" accept=".ifc,.glb,.gltf,.obj,.stl" hidden>
   <input type="file" id="fileC" accept=".e57,.las,.laz,.ply,.pts,.xyz,.txt,.csv,.asc" multiple hidden>
+  <input type="file" id="fileProj" accept=".json,.scanflow.json" hidden>
+
+  <details id="dProject"><summary>Project</summary><div class="body">
+    <p class="note">Save a portable <b>.scanflow.json</b> manifest with file references, alignment, units, visibility, camera, section box, measurements, notes and tolerances.</p>
+    <div class="f"><label for="projTitle">Project name</label><input type="text" id="projTitle" placeholder="Steel &amp; scan project"></div>
+    <div class="row"><button id="saveProj" class="go">Save project</button><button id="openProj">Open project</button></div>
+    <div class="row"><label><input type="checkbox" id="projIncludeUrls">Include cloud share URLs in export (private links)</label></div>
+    <p class="note" id="projNote" role="status">No project manifest opened.</p>
+    <div class="warnBox low" id="projWarn" hidden>
+      <div id="projWarnText"></div>
+      <div class="row"><button id="projApplyAnyway" class="go" style="min-height:32px;font-size:13px">Apply saved alignment anyway</button><button id="projSkipAlign" style="min-height:32px;font-size:13px">Keep current alignment</button></div>
+    </div>
+    <div id="projFiles" class="body" style="padding:0" hidden></div>
+    <p class="subhead">Inspection notes</p>
+    <div class="row"><input type="text" id="annText" placeholder="Add a note at view center or selected part…" style="flex:1 1 160px"><button id="annAdd" style="flex:0 0 auto">Add</button></div>
+    <div id="annList" class="surfList"></div>
+  </div></details>
 
   <details open id="dAlign"><summary>Line up</summary><div class="body">
     <p class="note">Match faces: pick a flat face on the steel, then the same face on the scan. Three faces pointing different ways, such as a top, a side and an end, lock it in all three directions.</p>
@@ -185,6 +208,53 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
 <dialog id="release" aria-labelledby="releaseTitle">
   <div class="dlgHead"><h2 id="releaseTitle">ScanFlow changelog</h2><button type="button" id="releaseClose" aria-label="Close changelog">×</button></div>
   <div id="releaseList"></div>
+</dialog>
+<dialog id="cloudDlg" class="modal" aria-labelledby="cloudTitle">
+  <div class="dlgHead"><h2 id="cloudTitle">Open from Cloud</h2><button type="button" id="cloudClose" aria-label="Close cloud import">×</button></div>
+  <div class="dlgBody">
+    <p class="note">Paste an authorized cloud share link (Autodesk Drive, Google Drive, Dropbox, OneDrive) or a direct HTTPS URL (including APS/S3 pre-signed URLs). ScanFlow never sends private links to third-party proxies or bypasses provider permissions.</p>
+    <div><label for="cloudUrl" class="note" style="display:block;margin-bottom:4px">Share link or direct HTTPS URL</label><input type="url" id="cloudUrl" placeholder="https://…" autocomplete="off" spellcheck="false"></div>
+    <div class="row" style="justify-content:space-between">
+      <span class="badge" id="cloudProvBadge" hidden></span>
+      <select id="cloudTarget" aria-label="Import file as" style="max-width:210px"><option value="auto" selected>Auto-detect type</option><option value="model">Import as steel model</option><option value="scan">Import as point cloud</option><option value="project">Import as ScanFlow project</option></select>
+    </div>
+    <div class="row" style="justify-content:space-between;font-size:13px">
+      <span class="note" id="cloudConnStatus">Transport: Browser direct</span>
+      <button type="button" id="cloudConnCheck" style="min-height:30px;font-size:12px;flex:0 0 auto">Check local connector</button>
+    </div>
+    <details id="cloudAdv" style="border-top:1px solid var(--line)"><summary style="font-size:15px;padding:8px 0">Advanced: local connector &amp; session API key</summary><div class="body" style="padding-bottom:6px">
+      <div class="f"><label for="cloudConnUrl">Connector URL</label><input type="url" id="cloudConnUrl" value="http://127.0.0.1:8091" spellcheck="false"></div>
+      <p class="note">Optional loopback connector (<code>node cloud-connector.mjs</code> or <code>bash serve.sh --connector</code>) streams Google Drive, Dropbox, OneDrive and non-CORS HTTPS files directly on your machine without a third-party proxy.</p>
+      <div class="f"><label for="cloudGKey">Google API key</label><input type="password" id="cloudGKey" placeholder="Optional session-only Drive API key" autocomplete="off"></div>
+      <p class="note">Optional read-only key for pure-browser Google Drive API retrieval. Held in memory for this tab only — never saved to browser storage or exported projects.</p>
+    </div></details>
+    <div id="cloudPreview" class="cloudCard" hidden></div>
+    <div class="row">
+      <button type="button" id="cloudProbe">Check link</button>
+      <button type="button" id="cloudGo" class="go" disabled>Import file</button>
+      <button type="button" id="cloudCancel" hidden>Cancel</button>
+    </div>
+    <div id="cloudProgWrap" hidden class="body" style="padding:0">
+      <progress id="cloudProg" max="1" value="0"></progress>
+      <p class="note" id="cloudProgText" role="status"></p>
+    </div>
+    <div id="cloudErrBox" class="warnBox low" hidden>
+      <div id="cloudErrText"></div>
+      <div class="row">
+        <button type="button" id="cloudRetry" style="min-height:34px;font-size:13px" hidden>Retry</button>
+        <a id="cloudOpenExt" class="btnLink" style="min-height:34px;font-size:13px" target="_blank" rel="noopener noreferrer" hidden>Open share page</a>
+        <button type="button" id="cloudManualPick" class="go" style="min-height:34px;font-size:13px">Import downloaded file…</button>
+      </div>
+    </div>
+    <input type="file" id="cloudManualFile" accept=".ifc,.glb,.gltf,.obj,.stl,.e57,.las,.laz,.ply,.pts,.xyz,.txt,.csv,.asc,.json,.scanflow.json" hidden>
+    <div style="border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px">
+      <div class="row" style="justify-content:space-between">
+        <label style="font-size:14px"><input type="checkbox" id="cloudRecentOpt">Remember recent cloud links on this browser</label>
+        <button type="button" id="cloudRecentClear" style="min-height:28px;font-size:12px;flex:0 0 auto" hidden>Clear</button>
+      </div>
+      <div id="cloudRecentList" class="cloudRecent"></div>
+    </div>
+  </div>
 </dialog>
 
 <!-- ============================ WORKER: file reading ============================ -->
@@ -530,6 +600,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { fitPlane, solveFoundation, addPick, dropPick, truncatePicks, clearPicks } from './foundation-solver.mjs';
 import { classifyConcreteElements, autoAlignFoundation } from './foundation-auto.mjs';
+import { CLOUD_ERROR_CODES, CloudImportError, detectProvider, resolveShareUrl, detectFormatFromName, probeRemoteFile, downloadCloudFile, checkLocalConnector, computeFileIdentity, CloudMetaCache, isRecentLinksEnabled, setRecentLinksEnabled, getRecentLinks, addRecentLink, clearRecentLinks, formatBytes, formatSpeed } from './cloud-import.mjs';
+import { PROJECT_SCHEMA, createProjectManifest, parseProjectManifest, compareFileIdentity } from './project-manifest.mjs';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), IN = 0.0254;
@@ -582,9 +654,15 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CHANGELOG = [{
   version: VERSION, date: '2026-12-28', changes: [
+    'Added Open from Cloud with extensible provider adapters for Autodesk Drive, Google Drive, Dropbox, OneDrive and direct HTTPS (including APS/S3 signed URLs), streaming progress, cancellation, OPFS large-file buffering, content validation and honest fallback workflows.',
+    'Added optional loopback-only local cloud connector (cloud-connector.mjs / serve.sh --connector) with SSRF, unsafe-redirect and download-size protections for providers that block browser CORS.',
+    'Added portable ScanFlow project manifests (.scanflow.json) preserving file references, file-change identity checks, alignment, units, visibility, camera, section box, measurements, inspection notes, tolerances and automatic foundation alignment summaries — with opt-in cloud URL sharing and zero embedded credentials.'
+  ]
+}, {
+  version: '1.4.0', date: '2026-12-28', changes: [
     'Added Auto-align Foundation for automatic concrete foundation recognition and rigid registration from point clouds to IFC concrete geometry.',
     'Added concrete IFC isolation with manual class overrides, background worker processing with progress and cancellation, detected plane and corner highlighting, ranked candidates with symmetry/ambiguity detection, deviation reporting, and manual reference locking.'
   ]
@@ -608,7 +686,10 @@ const CHANGELOG = [{
     'Added part hiding, oxide-red beams and plates, version display and a GitHub Issues shortcut.'
   ]
 }];
-let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], mStart = null, busy = false, dirty = true;
+let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], annotations = [], mStart = null, busy = false, dirty = true, alignMethod = 'initial';
+let activeProject = null, pendingProjectAlign = null;
+const cloudMetaCache = new CloudMetaCache();
+const cloudState = { abort: null, connector: null, lastResolved: null, lastProbe: null, lastError: null, manualContext: null };
 const found = { picks: [], preview: null, result: null, baseT: null, accepted: false, msg: null };
 const autoFound = { running: false, worker: null, result: null, selected: 0, preview: null, baseT: null, lockedPairs: [], typeOverrides: null, runId: 0 };
 const redraw = () => { dirty = true; };
@@ -671,13 +752,14 @@ function draw(moving) {
 
 /* ---------- Model ---------- */
 function dropModel() {
-  M?.worker?.terminate(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
+  M?.worker?.terminate(); M?.cleanup?.(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
   hidden.clear(); touched.clear(); hideUI(); resetFoundation();
-  $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); redraw();
+  $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); updateProjectUI(); redraw();
 }
-async function setModel(d, name, size, worker, unitName) {
+async function setModel(d, name, size, worker, unitName, meta = null) {
   dropModel();
-  M = { origin: d.origin, elems: d.elems, name, size, worker, classes: [], box: new THREE.Box3(), unit: unitName, base: d };
+  const fmt = detectFormatFromName(name);
+  M = { origin: d.origin, elems: d.elems, name, size, worker, classes: [], box: new THREE.Box3(), unit: unitName, base: d, schema: d.schema || null, format: fmt.format || 'ifc', source: meta?.source || { type: 'local' }, identity: meta?.identity || null, cleanup: meta?.cleanup || null };
   const k = unitName ? unit(unitName) : 1; let tris = 0;
   for (const c of d.classes) {
     const g = new THREE.BufferGeometry();
@@ -741,9 +823,11 @@ function select(hit) {
 function addRows(rows) { for (const [k, v] of rows) if (v) $('sel').append(el('dt', k), el('dd', v)); }
 
 /* ---------- Point cloud ---------- */
-function dropCloud() { for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetFoundation(); resetPairs(); devText(''); fit(''); sectionUI(); redraw(); }
-function setCloud(d, name, size, unitName) {
-  dropCloud(); C = { ...d, name, size, T: new THREE.Matrix4(), dev: null };
+function dropCloud() { C?.cleanup?.(); for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetFoundation(); resetPairs(); devText(''); fit(''); sectionUI(); updateProjectUI(); redraw(); }
+function setCloud(d, name, size, unitName, meta = null) {
+  dropCloud();
+  const fmt = detectFormatFromName(name);
+  C = { ...d, name, size, T: new THREE.Matrix4(), dev: null, format: fmt.format || null, source: meta?.source || { type: 'local' }, identity: meta?.identity || null, cleanup: meta?.cleanup || null };
   const dev = C.devArr = new Uint8Array(d.n).fill(255);
   for (const [at, n] of d.tiles) {
     const g = new THREE.BufferGeometry(), pos = d.pos.subarray(at * 3, (at + n) * 3);
@@ -786,7 +870,7 @@ function place() {
   else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); view('iso'); redraw(); }
+function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); updateProjectUI(); checkPendingProjectRestore(); view('iso'); redraw(); }
 function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
@@ -829,7 +913,26 @@ function dot(p, color, group) { const g = new THREE.BufferGeometry().setFromPoin
 function line(a, b, color, group) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; group.add(l); }
 function tag(p, text, group) { const b = el('b', text); $('tags').append(b); tags.push({ p, b, group }); }
 function placeTags() { for (const t of tags) { const q = t.p.clone().project(cam), on = q.z < 1 && q.z > -1; t.b.hidden = !on; if (on) t.b.style.transform = `translate(${(q.x + 1) / 2 * stage.clientWidth + 10}px,${(1 - q.y) / 2 * stage.clientHeight - 30}px)`; } }
-const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gFound = new THREE.Group(), gAutoFound = new THREE.Group(); marks.add(gPairs, gMeas, gFound, gAutoFound);
+const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gAnn = new THREE.Group(), gFound = new THREE.Group(), gAutoFound = new THREE.Group(); marks.add(gPairs, gMeas, gAnn, gFound, gAutoFound);
+function drawMeasures() {
+  wipe(gMeas);
+  for (const m of measures) {
+    const a = V(...m.a), b = V(...m.b);
+    dot(a, 0xffffff, gMeas); dot(b, 0xffffff, gMeas); line(a, b, 0xffffff, gMeas);
+    tag(a.clone().add(b).multiplyScalar(0.5), m.label || ftin(b.clone().sub(a).length()), gMeas);
+  }
+  if (mStart) dot(mStart, 0xffffff, gMeas);
+  redraw();
+}
+function drawAnnotations() {
+  wipe(gAnn);
+  for (const a of annotations) {
+    const p = V(...a.position);
+    dot(p, 0xffd23f, gAnn);
+    tag(p, a.title || a.note || 'Note', gAnn);
+  }
+  redraw();
+}
 function wipe(g) { g.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); for (let k = tags.length - 1; k >= 0; k--) if (tags[k].group === g) { tags[k].b.remove(); tags.splice(k, 1); } }
 
 /* ---------- Line up from matching points ---------- */
@@ -1049,6 +1152,7 @@ function acceptFound() {
   if (!found.preview) return;
   const T = found.preview.T.clone(), res = found.result, base = found.baseT;
   found.preview = null; found.result = null;
+  alignMethod = 'guided-foundation';
   move(T);
   found.baseT = base; found.result = res; found.accepted = true; found.msg = null;
   if (tool === 'found') setTool('orbit');
@@ -1407,6 +1511,7 @@ function acceptAutoFound() {
   if (!autoFound.preview) return;
   const T = autoFound.preview.T.clone(), cand = autoFound.preview.cand;
   autoFound.preview = null;
+  alignMethod = 'auto-foundation';
   move(T);
   readManual();
   autoStatus(null, `Accepted candidate #${cand.rank} (Yaw ${cand.rotationDeg.yaw.toFixed(2)}°, control RMS ${ftin(cand.controlRmsM, 64)}). Use Undo move to revert.`);
@@ -1447,7 +1552,7 @@ async function fineFit() {
   }
   const z = score(T), pc = v => Math.round(v * 100) + '%', slid = c.clone().applyMatrix4(C.T.clone().invert()).applyMatrix4(T).distanceTo(c);
   if (z.cost >= a.cost) return fit(`No better fit found. ${pc(a.share)} of the scan points near the steel are within 1/4". The scan was left where it was.`);
-  move(T); drawPairs(); fit(`Moved the scan ${ftin(slid)}. Scan points near the steel within 1/4": ${pc(a.share)} before, ${pc(z.share)} now.`);
+  alignMethod = 'fine-fit'; move(T); drawPairs(); fit(`Moved the scan ${ftin(slid)}. Scan points near the steel within 1/4": ${pc(a.share)} before, ${pc(z.share)} now.`);
 }
 
 /* ---------- Distance from steel ---------- */
@@ -1514,7 +1619,7 @@ function click(e) {
   else if (tool === 'measure') {
     const h = pickAny(); if (!h) return tip('Nothing there. Click on steel or on a scan point.');
     if (!mStart) { mStart = h.point.clone(); dot(mStart, 0xffffff, gMeas); tip('Now click the second point.'); }
-    else { const a = mStart, b = h.point.clone(), d = b.clone().sub(a); dot(b, 0xffffff, gMeas); line(a, b, 0xffffff, gMeas); tag(a.clone().add(b).multiplyScalar(0.5), ftin(d.length()), gMeas); tip(`${ftin(d.length())} straight. X ${ftin(Math.abs(d.x))}, Y ${ftin(Math.abs(d.y))}, up ${ftin(Math.abs(d.z))}. Press Esc to clear.`); mStart = null; }
+    else { const a = mStart, b = h.point.clone(), d = b.clone().sub(a); measures.push({ a: a.toArray(), b: b.toArray(), label: ftin(d.length()) }); mStart = null; drawMeasures(); tip(`${ftin(d.length())} straight. X ${ftin(Math.abs(d.x))}, Y ${ftin(Math.abs(d.y))}, up ${ftin(Math.abs(d.z))}. Press Esc to clear.`); }
     redraw();
   } else if (tool === 'faces') {
     const toward = n => n.dot(ray.ray.direction) > 0 ? n.negate() : n; // the side you are looking at
@@ -1593,12 +1698,12 @@ function applyManual() {
   const T = manualT();
   if (!T) { $('manNote').textContent = 'Enter numeric X, Y, Z and rotation values.'; return; }
   const vals = ['manX', 'manY', 'manZ', 'manRot'].map(id => $(id).value);
-  foundClearPreview(); autoFoundClearPreview(); move(T); drawPairs();
+  foundClearPreview(); autoFoundClearPreview(); alignMethod = 'manual'; move(T); drawPairs();
   const text = `Applied placement: X ${vals[0]} ft, Y ${vals[1]} ft, Z ${vals[2]} ft, rotation ${vals[3]}°.`;
   $('manNote').textContent = text; fit(text);
 }
 const typing = e => e.target.closest?.('input:not([type=range]),select,textarea');
-addEventListener('keydown', e => { if ($('release').open) { if (e.key === 'Escape') { e.preventDefault(); $('release').close(); } return; } if (e.key === 'Escape') { wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
+addEventListener('keydown', e => { if ($('release').open) { if (e.key === 'Escape') { e.preventDefault(); $('release').close(); } return; } if ($('cloudDlg').open) { if (e.key === 'Escape') { e.preventDefault(); closeCloudDialog(); } return; } if (e.key === 'Escape') { measures = []; mStart = null; wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
 
 /* ---------- Opening files ---------- */
@@ -1618,18 +1723,22 @@ function run(which, msg, onDone) {
 const MODEL = /\.(ifc|glb|gltf|obj|stl)$/i, SCAN = /\.(e57|las|laz|ply|pts|xyz|txt|csv|asc)$/i;
 const HELP = [[/\.(rcp|rcs)$/i, 'C', 'Browsers cannot read ReCap RCP or RCS files. In ReCap, export the scan as E57.'], [/\.(dwg|dxf)$/i, 'M', 'Browsers cannot read DWG geometry from Advance Steel. Export the model as IFC2x3.'], [/\.(ifczip|zip)$/i, 'M', 'Unzip this first, then open the .ifc inside.'], [/\.(rvt|nwd|nwc|smlx|stp|step|kss|sdnf|sdn)$/i, 'M', 'This format is not supported. Export the model as IFC2x3.'], [/\.ptx$/i, 'C', 'PTX is not supported. Export the scan as E57 or PTS.']];
 async function openFiles(files) {
-  files = [...files]; const j = files.find(f => /\.json$/i.test(f.name)); if (j) loadAlign(j);
+  files = [...files]; const j = files.find(f => /\.json$/i.test(f.name));
   for (const f of files) { const h = HELP.find(h => h[0].test(f.name)); if (h) status(h[1], null, h[2], true); else if (!MODEL.test(f.name) && !SCAN.test(f.name) && f !== j) status('M', null, `${f.name} is not a model or scan format this page reads.`, true); }
-  const m = files.find(f => MODEL.test(f.name)), c = files.filter(f => SCAN.test(f.name)); await Promise.all([m && openModel(m), c.length && openCloud(c)]);
+  const m = files.find(f => MODEL.test(f.name)), c = files.filter(f => SCAN.test(f.name));
+  await Promise.all([m && openModel(m), c.length && openCloud(c)]);
+  if (j) await openProjectOrAlignFile(j);
 }
 const fail = (w, e) => { console.error(e); status(w, null, e.message || String(e), true); };
-async function openModel(f) {
+async function openModel(f, meta = null) {
   try {
     if (C?.sample) dropCloud(); if (M?.sample) dropModel(); status('M', 0.01, 'Opening ' + f.name);
-    if (/\.ifc$/i.test(f.name)) { const [d, w] = await run('M', { t: 'ifc', file: f, wasm: await engine('ifc') }); status('M', 0.97, 'Preparing the view'); await setModel(d, f.name, f.size, w); jobs.M = null; }
-    else await setModel(await meshFile(f), f.name, f.size, null, /\.gl(b|tf)$/i.test(f.name) ? 'm' : 'in');
+    const identity = meta?.identity || await computeFileIdentity(f).catch(() => null);
+    const fullMeta = { source: meta?.source || { type: 'local' }, identity, cleanup: meta?.cleanup || null };
+    if (/\.ifc$/i.test(f.name)) { const [d, w] = await run('M', { t: 'ifc', file: f, wasm: await engine('ifc') }); status('M', 0.97, 'Preparing the view'); await setModel(d, f.name, f.size, w, undefined, fullMeta); jobs.M = null; }
+    else await setModel(await meshFile(f), f.name, f.size, null, /\.gl(b|tf)$/i.test(f.name) ? 'm' : 'in', fullMeta);
     status('M', null);
-  } catch (e) { fail('M', e); }
+  } catch (e) { meta?.cleanup?.(); fail('M', e); }
 }
 async function meshFile(f) {
   const ext = f.name.split('.').pop().toLowerCase(); let root;
@@ -1657,34 +1766,560 @@ async function e57Meta(f) {
   }
   if (!scans.length) throw Error('This E57 holds no point data.'); return { pageSize: page, scans };
 }
-async function openCloud(files) {
+async function openCloud(files, meta = null) {
   try {
     if (M?.sample) dropModel(); if (C?.sample) dropCloud(); status('C', 0.01, 'Opening ' + files[0].name); const items = [];
     for (const f of files) items.push({ file: f, e57: /\.e57$/i.test(f.name) ? await e57Meta(f) : null });
+    const identity = meta?.identity || (files.length === 1 ? await computeFileIdentity(files[0]).catch(() => null) : null);
+    const fullMeta = { source: meta?.source || { type: 'local' }, identity, cleanup: meta?.cleanup || null };
     const [d, w] = await run('C', { t: 'cloud', items, budget: +$('budget').value, wasm: files.some(f => /\.laz$/i.test(f.name)) ? await engine('laz') : null }); w.terminate(); jobs.C = null;
-    setCloud(d, files.length > 1 ? `${files.length} scans` : files[0].name, files.reduce((s, f) => s + f.size, 0), 'm'); status('C', null);
-  } catch (e) { fail('C', e); }
+    setCloud(d, files.length > 1 ? `${files.length} scans` : files[0].name, files.reduce((s, f) => s + f.size, 0), 'm', fullMeta); status('C', null);
+  } catch (e) { meta?.cleanup?.(); fail('C', e); }
+}
+
+/* ---------- Cloud share import UI ---------- */
+function activeConnectorUrl() { return cloudState.connector?.available ? cloudState.connector.url : null; }
+function sessionGoogleKey() { const v = $('cloudGKey')?.value?.trim(); return v || null; }
+async function refreshConnectorStatus() {
+  const url = $('cloudConnUrl').value.trim();
+  $('cloudConnStatus').textContent = 'Checking local connector…';
+  const res = await checkLocalConnector(url);
+  cloudState.connector = res;
+  $('cloudConnStatus').textContent = res.available ? `Transport: Local connector active (${res.url})` : 'Transport: Browser direct (no local connector detected)';
+  previewCloudUrl();
+  return res;
+}
+function renderRecentLinks() {
+  const enabled = isRecentLinksEnabled();
+  $('cloudRecentOpt').checked = enabled;
+  const list = $('cloudRecentList'); list.replaceChildren();
+  const items = enabled ? getRecentLinks() : [];
+  $('cloudRecentClear').hidden = !items.length;
+  if (!enabled) { list.append(el('p', 'Recent links are off by default for privacy.', { className: 'note' })); return; }
+  if (!items.length) { list.append(el('p', 'No recent cloud links saved yet.', { className: 'note' })); return; }
+  for (const it of items) {
+    const row = el('div', '', { className: 'recentItem' });
+    const meta = el('div', '', { className: 'meta' });
+    meta.append(el('b', it.filename || it.providerLabel || 'Cloud file'), el('small', `${it.providerLabel} · ${it.url}`));
+    const useBtn = el('button', 'Use', { type: 'button' });
+    useBtn.onclick = () => { $('cloudUrl').value = it.url; previewCloudUrl(); };
+    row.append(meta, useBtn);
+    list.append(row);
+  }
+}
+function setCloudError(err, resolved = null) {
+  cloudState.lastError = err;
+  const box = $('cloudErrBox');
+  if (!err) { box.hidden = true; return; }
+  box.hidden = false;
+  $('cloudErrText').textContent = err.message || String(err);
+  $('cloudRetry').hidden = !err.retryable;
+  const extUrl = err.manualUrl || resolved?.manualDownloadUrl || resolved?.sharePageUrl || null;
+  const extLink = $('cloudOpenExt');
+  if (extUrl) {
+    extLink.href = extUrl;
+    extLink.hidden = false;
+    extLink.textContent = resolved?.provider === 'autodesk-drive' ? 'Open Autodesk Drive share' : 'Download in browser';
+  } else extLink.hidden = true;
+  cloudState.manualContext = resolved ? { url: resolved.originalUrl, provider: resolved.provider, providerLabel: resolved.providerLabel } : null;
+}
+function renderCloudPreview(info) {
+  const box = $('cloudPreview');
+  if (!info) { box.hidden = true; box.replaceChildren(); return; }
+  box.hidden = false; box.replaceChildren();
+  const dl = el('dl');
+  const rows = [
+    ['Provider', info.providerLabel],
+    ['File', info.filename || '(detected on download)'],
+    ['Format', info.format ? `${info.format.toUpperCase()} (${info.kind})` : info.formatHelp ? 'Unsupported' : 'Detected on download'],
+    ['Size', info.size != null ? formatBytes(info.size) : 'Unknown until download'],
+    ['Streaming', info.acceptRanges ? 'HTTP Range supported' : info.viewerOnly ? 'Web viewer page (manual download)' : 'Standard streaming']
+  ];
+  if (info.resolvedTargetUrl && info.resolvedTargetUrl !== info.originalUrl) rows.push(['Resolved URL', info.resolvedTargetUrl]);
+  for (const [k, v] of rows) dl.append(el('dt', k), el('dd', v));
+  box.append(dl);
+  if (info.formatHelp) box.append(el('p', info.formatHelp, { className: 'note err' }));
+  else if (info.limitations) box.append(el('p', info.limitations, { className: 'note' }));
+}
+function previewCloudUrl() {
+  const raw = $('cloudUrl').value.trim();
+  const badge = $('cloudProvBadge');
+  setCloudError(null);
+  cloudState.lastProbe = null;
+  if (!raw) {
+    badge.hidden = true;
+    $('cloudGo').disabled = true;
+    $('cloudProbe').disabled = true;
+    renderCloudPreview(null);
+    return;
+  }
+  try {
+    const resolved = resolveShareUrl(raw, { googleApiKey: sessionGoogleKey() });
+    cloudState.lastResolved = resolved;
+    badge.hidden = false;
+    const canFetch = resolved.viewerOnly ? false : (resolved.directFetchSupported || (resolved.connectorFetchSupported && Boolean(activeConnectorUrl())));
+    badge.className = 'badge ' + (canFetch ? 'high' : resolved.viewerOnly ? 'low' : 'medium');
+    badge.textContent = resolved.providerLabel;
+    $('cloudProbe').disabled = false;
+    $('cloudGo').disabled = Boolean(resolved.viewerOnly);
+    const hintFmt = detectFormatFromName(resolved.filenameHint || '');
+    renderCloudPreview({ ...resolved, filename: resolved.filenameHint, format: hintFmt.format, kind: hintFmt.kind, formatHelp: hintFmt.helpMessage || null, size: null, acceptRanges: false });
+    if (resolved.viewerOnly) {
+      setCloudError(new CloudImportError(CLOUD_ERROR_CODES.AUTODESK_VIEWER_ONLY, resolved.limitations, { provider: resolved.provider, manualUrl: resolved.manualDownloadUrl }), resolved);
+    }
+  } catch (e) {
+    cloudState.lastResolved = null;
+    badge.hidden = true;
+    $('cloudGo').disabled = true;
+    $('cloudProbe').disabled = true;
+    renderCloudPreview(null);
+    setCloudError(e);
+  }
+}
+function setCloudBusy(isBusy) {
+  $('cloudGo').disabled = isBusy || Boolean(cloudState.lastResolved?.viewerOnly) || !cloudState.lastResolved;
+  $('cloudProbe').disabled = isBusy || !cloudState.lastResolved;
+  $('cloudCancel').hidden = !isBusy;
+  $('cloudProgWrap').hidden = !isBusy;
+}
+async function probeCloudDialog() {
+  const raw = $('cloudUrl').value.trim();
+  if (!raw) return;
+  setCloudError(null);
+  const ac = new AbortController();
+  cloudState.abort = ac;
+  $('cloudProbe').disabled = true;
+  try {
+    const info = await probeRemoteFile(raw, { connectorUrl: activeConnectorUrl(), googleApiKey: sessionGoogleKey(), signal: ac.signal });
+    cloudState.lastProbe = info;
+    renderCloudPreview(info);
+    if (info.viewerOnly) {
+      setCloudError(new CloudImportError(CLOUD_ERROR_CODES.AUTODESK_VIEWER_ONLY, info.limitations, { provider: info.provider, manualUrl: info.manualDownloadUrl }), info);
+    } else if (info.isHtml) {
+      setCloudError(new CloudImportError(CLOUD_ERROR_CODES.HTML_VIEWER_PAGE, 'This URL returned an HTML viewer or sign-in page instead of a raw file. Open it in your browser to download manually.', { provider: info.provider, manualUrl: info.manualDownloadUrl }), info);
+    } else if (!info.canDownloadDirectly) {
+      setCloudError(new CloudImportError(CLOUD_ERROR_CODES.CORS_BLOCKED, info.statusMessage || info.limitations, { provider: info.provider, manualUrl: info.manualDownloadUrl }), info);
+    } else if (info.formatHelp) {
+      setCloudError(new CloudImportError(CLOUD_ERROR_CODES.UNSUPPORTED_FORMAT, info.formatHelp, { provider: info.provider, manualUrl: info.manualDownloadUrl }), info);
+    } else {
+      $('cloudGo').disabled = false;
+    }
+  } catch (e) {
+    if (e.code !== CLOUD_ERROR_CODES.ABORTED) setCloudError(e, cloudState.lastResolved);
+  } finally {
+    cloudState.abort = null;
+    $('cloudProbe').disabled = !cloudState.lastResolved;
+  }
+}
+async function routeImportedFile(file, kind, meta, preferredTarget = 'auto') {
+  const target = preferredTarget !== 'auto' ? preferredTarget : kind;
+  if (target === 'project' || /\.json$/i.test(file.name)) {
+    await openProjectOrAlignFile(file);
+    return 'project';
+  }
+  if (target === 'model' || MODEL.test(file.name)) {
+    await openModel(file, meta);
+    return 'model';
+  }
+  if (target === 'scan' || SCAN.test(file.name)) {
+    await openCloud([file], meta);
+    return 'scan';
+  }
+  throw new CloudImportError(CLOUD_ERROR_CODES.UNSUPPORTED_FORMAT, `${file.name} is not a supported model, point cloud, or ScanFlow project format.`);
+}
+async function startCloudImport(rawOverride = null, targetOverride = null) {
+  const raw = (rawOverride ?? $('cloudUrl').value).trim();
+  if (!raw) return null;
+  const preferredTarget = targetOverride || $('cloudTarget').value;
+  setCloudError(null);
+  const ac = new AbortController();
+  cloudState.abort = ac;
+  setCloudBusy(true);
+  $('cloudProg').value = 0;
+  $('cloudProgText').textContent = 'Connecting…';
+  try {
+    const res = await downloadCloudFile(raw, {
+      connectorUrl: activeConnectorUrl(),
+      googleApiKey: sessionGoogleKey(),
+      cache: cloudMetaCache,
+      signal: ac.signal,
+      onProgress: p => {
+        if (p.fraction != null) $('cloudProg').value = p.fraction;
+        const pct = p.fraction != null ? `${Math.round(p.fraction * 100)}% · ` : '';
+        const tot = p.total != null ? ` / ${formatBytes(p.total)}` : '';
+        const spd = formatSpeed(p.bytesPerSec);
+        const eta = p.etaSec != null && p.etaSec > 1 ? ` · ~${Math.ceil(p.etaSec)}s left` : '';
+        const stg = p.storage === 'opfs' ? ' · disk stream' : '';
+        $('cloudProgText').textContent = `${pct}${formatBytes(p.loaded)}${tot}${spd ? ' · ' + spd : ''}${eta}${stg}`;
+      }
+    });
+    addRecentLink({ url: res.remoteMeta.url, provider: res.provider, providerLabel: res.providerLabel, filename: res.filename, kind: res.kind });
+    renderRecentLinks();
+    $('cloudProgText').textContent = `Validated ${res.filename} (${formatBytes(res.size)}). Loading into viewer…`;
+    const meta = { source: { type: 'cloud', provider: res.provider, providerLabel: res.providerLabel, url: res.remoteMeta.url }, identity: res.identity, cleanup: res.cleanup };
+    const loadedAs = await routeImportedFile(res.file, res.kind, meta, preferredTarget);
+    if ($('cloudDlg').open) $('cloudDlg').close();
+    tip(`Loaded ${res.filename} from ${res.providerLabel} (${res.transport}).`);
+    return { ...res, loadedAs };
+  } catch (e) {
+    if (e.code === CLOUD_ERROR_CODES.ABORTED) {
+      $('cloudProgText').textContent = 'Download canceled.';
+    } else {
+      setCloudError(e, cloudState.lastResolved);
+    }
+    return null;
+  } finally {
+    cloudState.abort = null;
+    setCloudBusy(false);
+  }
+}
+function openCloudDialog(target = 'auto', prefillUrl = '') {
+  $('cloudTarget').value = target;
+  if (prefillUrl) $('cloudUrl').value = prefillUrl;
+  renderRecentLinks();
+  previewCloudUrl();
+  if (!$('cloudDlg').open) $('cloudDlg').showModal();
+  refreshConnectorStatus();
+  $('cloudUrl').focus();
+}
+function closeCloudDialog() {
+  if (cloudState.abort) cloudState.abort.abort();
+  if ($('cloudDlg').open) $('cloudDlg').close();
+}
+
+/* ---------- Portable ScanFlow projects & annotations ---------- */
+function addAnnotation(text, posVec = null) {
+  const title = (text ?? $('annText').value).trim();
+  if (!title) return;
+  let p = posVec ? posVec.clone() : null;
+  if (!p && chosen?.mesh) {
+    const b = new THREE.Box3().setFromObject(chosen.mesh);
+    if (!b.isEmpty()) p = b.getCenter(V());
+  }
+  if (!p) p = orbit.target.clone();
+  annotations.push({ position: p.toArray(), title, note: '', createdAt: new Date().toISOString() });
+  if (text == null) $('annText').value = '';
+  drawAnnotations();
+  updateAnnotationsUI();
+}
+function updateAnnotationsUI() {
+  const box = $('annList'); box.replaceChildren();
+  if (!annotations.length) { box.append(el('p', 'No inspection notes yet.', { className: 'note' })); return; }
+  annotations.forEach((a, idx) => {
+    const row = el('div', '', { className: 'surfItem' });
+    const meta = el('div', '', { className: 'meta' });
+    meta.append(el('b', a.title), el('small', a.position.map(v => ftin(v, 4)).join(', ')));
+    const goBtn = el('button', 'View', { type: 'button' });
+    goBtn.onclick = () => { const p = V(...a.position); const d = cam.position.clone().sub(orbit.target); orbit.target.copy(p); cam.position.copy(p).add(d); orbit.update(); redraw(); };
+    const delBtn = el('button', '×', { type: 'button', ariaLabel: 'Remove note' });
+    delBtn.onclick = () => { annotations.splice(idx, 1); drawAnnotations(); updateAnnotationsUI(); };
+    row.append(meta, goBtn, delBtn);
+    box.append(row);
+  });
+}
+function buildAutoFoundationSummaryForProject() {
+  const res = autoFound.result;
+  if (!res?.ok) return null;
+  const cand = res.candidates[autoFound.selected] || res.candidates[0];
+  if (!cand) return null;
+  return {
+    confidence: cand.confidence,
+    ambiguous: cand.ambiguous,
+    selectedRank: cand.rank,
+    usedTilt: cand.usedTilt,
+    controlRmsM: cand.controlRmsM,
+    inlierRatio: cand.inlierRatio,
+    scanCoverage: cand.scanCoverage,
+    modelCoverage: cand.modelCoverage,
+    lockedDirections: cand.lockedDirections,
+    rotationDeg: cand.rotationDeg,
+    translationFt: cand.translationFt,
+    lockedPairs: autoFound.lockedPairs,
+    concreteTypeOverrides: autoFound.typeOverrides ? [...autoFound.typeOverrides] : null,
+    discrepantSurfaces: cand.surfaces.filter(s => s.status === 'discrepant').map(s => ({
+      modelLabel: s.modelLabel, status: s.status, signedOffsetIn: s.signedOffsetIn, angleDeg: s.angleDeg
+    }))
+  };
+}
+function buildCurrentProjectState() {
+  const hiddenClasses = M ? M.classes.filter(m => !m.visible).map(m => m.userData.name) : [];
+  return {
+    appVersion: VERSION,
+    title: $('projTitle').value.trim() || (M && !M.sample ? M.name.replace(/\.[^.]+$/, '') : 'ScanFlow Project'),
+    model: M && !M.sample ? {
+      name: M.name, size: M.size, format: M.format, unit: M.unit || 'm', origin: M.origin, schema: M.schema,
+      identity: M.identity, source: M.source
+    } : null,
+    cloud: C && !C.sample ? {
+      name: C.name, size: C.size, format: C.format, unit: $('unitC').value, budget: +$('budget').value,
+      origin: C.origin, pointCount: C.n, totalPoints: C.total, identity: C.identity, source: C.source
+    } : null,
+    alignment: M && C ? { matrix: worldT().elements.slice(), scanUnits: $('unitC').value, method: alignMethod } : null,
+    appearance: {
+      showModel: $('showM').checked, showCloud: $('showC').checked, showEdges: $('showE').checked,
+      primerRed: $('primer').checked, steelOpacity: +$('opacity').value, pointSize: +$('psize').value, colorMode: +$('mode').value
+    },
+    visibility: { hiddenElements: [...hidden], hiddenClasses },
+    camera: {
+      projection: cam === ortho ? 'orthographic' : 'perspective',
+      position: cam.position.toArray(), target: orbit.target.toArray(),
+      orthoHeight: ortho.userData.h || null, orthoZoom: ortho.zoom
+    },
+    sectionBox: { normalized: sect.slice() },
+    inspection: { toleranceInches: +$('tol').value, devMaxInches: 6, measurements: measures, annotations },
+    foundationAuto: buildAutoFoundationSummaryForProject()
+  };
+}
+function exportProject() {
+  const includeCloudUrls = $('projIncludeUrls').checked;
+  const { manifest, warnings } = createProjectManifest(buildCurrentProjectState(), { includeCloudUrls });
+  const slug = (manifest.project.title || 'scanflow-project').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'scanflow-project';
+  save(`${slug}.scanflow.json`, JSON.stringify(manifest, null, 2), 'application/json');
+  $('projNote').textContent = `Saved ${slug}.scanflow.json` + (warnings.length ? ` — ${warnings.join(' ')}` : '');
+  return { manifest, warnings };
+}
+function applyProjectViewAndMetadata(manifest) {
+  if (manifest.project?.title) $('projTitle').value = manifest.project.title;
+  if (manifest.appearance) {
+    const a = manifest.appearance;
+    $('showM').checked = a.showModel !== false; steel.visible = $('showM').checked;
+    $('showC').checked = a.showCloud !== false; cloud.visible = $('showC').checked;
+    $('showE').checked = a.showEdges !== false; steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; });
+    $('primer').checked = Boolean(a.primerRed);
+    if (Number.isFinite(a.steelOpacity)) $('opacity').value = String(a.steelOpacity);
+    if (Number.isFinite(a.pointSize)) $('psize').value = String(a.pointSize);
+    if (Number.isInteger(a.colorMode)) $('mode').value = String(a.colorMode);
+  }
+  if (manifest.inspection) {
+    if (Number.isFinite(manifest.inspection.toleranceInches)) {
+      const val = String(manifest.inspection.toleranceInches);
+      if ([...$('tol').options].some(o => Number(o.value) === Number(val))) $('tol').value = [...$('tol').options].find(o => Number(o.value) === Number(val)).value;
+    }
+    measures = Array.isArray(manifest.inspection.measurements) ? manifest.inspection.measurements.map(m => ({ ...m })) : [];
+    annotations = Array.isArray(manifest.inspection.annotations) ? manifest.inspection.annotations.map(a => ({ ...a })) : [];
+    drawMeasures(); drawAnnotations(); updateAnnotationsUI();
+  }
+  if (M && manifest.visibility) {
+    const hiddenCls = new Set(manifest.visibility.hiddenClasses || []);
+    const typeChecks = [...$('types').querySelectorAll('label')];
+    for (const m of M.classes) {
+      const vis = !hiddenCls.has(m.userData.name);
+      m.visible = vis;
+    }
+    // Sync Steel by type checkboxes
+    const sorted = M.classes.slice().sort((a, b) => b.userData.ranges.length - a.userData.ranges.length);
+    typeChecks.forEach((lbl, idx) => { const cb = lbl.querySelector('input'); if (cb && sorted[idx]) cb.checked = sorted[idx].visible; });
+    hidden.clear(); touched.clear();
+    const wantHidden = new Set(manifest.visibility.hiddenElements || []);
+    if (wantHidden.size) {
+      for (const m of M.classes) {
+        let hit = false;
+        for (const [id] of m.userData.ranges) if (wantHidden.has(id)) { hidden.add(id); hit = true; }
+        if (hit) { touched.add(m); applyHidden(m); }
+      }
+    }
+    hideUI();
+  }
+  if (manifest.foundationAuto) {
+    if (Array.isArray(manifest.foundationAuto.concreteTypeOverrides)) autoFound.typeOverrides = new Set(manifest.foundationAuto.concreteTypeOverrides);
+    if (Array.isArray(manifest.foundationAuto.lockedPairs)) autoFound.lockedPairs = manifest.foundationAuto.lockedPairs.slice();
+    updateConcreteUI();
+  }
+  if (manifest.sectionBox?.normalized?.length === 6) {
+    sect = manifest.sectionBox.normalized.slice();
+    sectionUI(false);
+  }
+  look();
+  if (manifest.camera) {
+    const c = manifest.camera;
+    setFlat(c.projection === 'orthographic');
+    orbit.target.set(...c.target);
+    cam.position.set(...c.position);
+    if (c.projection === 'orthographic') {
+      if (Number.isFinite(c.orthoHeight)) ortho.userData.h = c.orthoHeight;
+      if (Number.isFinite(c.orthoZoom)) ortho.zoom = c.orthoZoom;
+      frameOrtho();
+    }
+    cam.lookAt(orbit.target);
+    orbit.update();
+    redraw();
+  }
+}
+function applyProjectAlignmentNow(manifest) {
+  if (!M || !C || !manifest?.alignment) return;
+  if (manifest.alignment.scanUnits) { $('unitC').value = manifest.alignment.scanUnits; cloudInfo(); }
+  alignMethod = manifest.alignment.method || 'project';
+  move(fromWorld(manifest.alignment.matrix));
+  drawPairs();
+  readManual();
+  pendingProjectAlign = null;
+  $('projWarn').hidden = true;
+  applyProjectViewAndMetadata(manifest);
+  const af = manifest.foundationAuto;
+  const afTxt = af ? ` Foundation auto-align summary: ${af.confidence || 'recorded'} confidence, ${af.rotationDeg ? af.rotationDeg.yaw.toFixed(1) + '° yaw' : ''}.` : '';
+  $('projNote').textContent = `Project "${manifest.project?.title || 'ScanFlow Project'}" restored.${afTxt}`;
+  fit('Project alignment and view restored.');
+}
+function checkPendingProjectRestore() {
+  if (!activeProject || !pendingProjectAlign) return;
+  const manifest = activeProject;
+  const hasModel = Boolean(M && !M.sample);
+  const hasCloud = Boolean(C && !C.sample);
+  if ((manifest.model && !hasModel) || (manifest.cloud && !hasCloud)) {
+    updateProjectUI();
+    return;
+  }
+  if (!manifest.alignment) {
+    pendingProjectAlign = null;
+    applyProjectViewAndMetadata(manifest);
+    updateProjectUI();
+    return;
+  }
+  const mCmp = manifest.model ? compareFileIdentity(manifest.model, M?.identity, M?.name, M?.size) : { status: 'exact', reasons: [] };
+  const cCmp = manifest.cloud ? compareFileIdentity(manifest.cloud, C?.identity, C?.name, C?.size) : { status: 'exact', reasons: [] };
+  if (mCmp.status === 'changed' || cCmp.status === 'changed') {
+    const msgs = [];
+    if (mCmp.status === 'changed') msgs.push(`Model changed (${manifest.model.name || 'saved'}): ${mCmp.reasons.join(' ')}`);
+    if (cCmp.status === 'changed') msgs.push(`Point cloud changed (${manifest.cloud.name || 'saved'}): ${cCmp.reasons.join(' ')}`);
+    $('projWarnText').textContent = `Source file mismatch detected — alignment was NOT applied automatically. ${msgs.join(' ')}`;
+    $('projWarn').hidden = false;
+    $('dProject').open = true;
+    $('projNote').textContent = 'Confirm whether to apply the saved alignment to the changed geometry.';
+    updateProjectUI();
+    return;
+  }
+  applyProjectAlignmentNow(manifest);
+  updateProjectUI();
+}
+function updateProjectUI() {
+  const box = $('projFiles'); box.replaceChildren();
+  if (!activeProject) { box.hidden = true; return; }
+  box.hidden = false;
+  const entries = [
+    ['Model', activeProject.model, M && !M.sample ? M : null, 'model'],
+    ['Scan', activeProject.cloud, C && !C.sample ? C : null, 'scan']
+  ];
+  for (const [label, ref, loaded, target] of entries) {
+    if (!ref) continue;
+    const row = el('div', '', { className: 'projFileRow' });
+    const meta = el('div', '', { className: 'meta' });
+    const cmp = loaded ? compareFileIdentity(ref, loaded.identity, loaded.name, loaded.size) : null;
+    const stateTxt = !loaded
+      ? (ref.source?.shareUrlIncluded ? `Cloud (${ref.source.providerLabel || ref.source.provider}) — not loaded` : 'Local file needed')
+      : cmp.status === 'exact' ? 'Exact match' : cmp.status === 'changed' ? 'Changed file!' : cmp.status === 'probable' ? 'Matched' : 'Loaded';
+    meta.append(el('b', `${label}: ${ref.name || '(unnamed)'}`), el('small', stateTxt));
+    row.append(meta);
+    if (!loaded) {
+      if (ref.source?.shareUrlIncluded && ref.source.url) {
+        const cb = el('button', 'From cloud', { type: 'button', className: 'go' });
+        cb.onclick = () => openCloudDialog(target, ref.source.url);
+        row.append(cb);
+      }
+      const lb = el('button', 'Local…', { type: 'button' });
+      lb.onclick = () => $(target === 'model' ? 'fileM' : 'fileC').click();
+      row.append(lb);
+    }
+    box.append(row);
+  }
+}
+async function openProjectManifest(manifest) {
+  activeProject = manifest;
+  pendingProjectAlign = true;
+  $('dProject').open = true;
+  $('projWarn').hidden = true;
+  if (manifest.project?.title) $('projTitle').value = manifest.project.title;
+  $('projNote').textContent = `Opened project "${manifest.project?.title || 'ScanFlow Project'}". Checking referenced files…`;
+  updateProjectUI();
+
+  // Attempt automatic cloud fetch for any included cloud URLs not already loaded
+  const conn = await checkLocalConnector($('cloudConnUrl').value.trim());
+  cloudState.connector = conn;
+  const tryAutoFetch = async (ref, target, loaded) => {
+    if (!ref?.source?.shareUrlIncluded || !ref.source.url) return;
+    if (loaded && !loaded.sample && compareFileIdentity(ref, loaded.identity, loaded.name, loaded.size).status === 'exact') return;
+    try {
+      const resolved = resolveShareUrl(ref.source.url, { googleApiKey: sessionGoogleKey() });
+      if (resolved.viewerOnly) return;
+      if (!resolved.directFetchSupported && !(resolved.connectorFetchSupported && conn.available)) return;
+      $('projNote').textContent = `Downloading ${ref.name || target} from ${resolved.providerLabel}…`;
+      const res = await downloadCloudFile(ref.source.url, { connectorUrl: conn.available ? conn.url : null, googleApiKey: sessionGoogleKey(), cache: cloudMetaCache });
+      const meta = { source: { type: 'cloud', provider: res.provider, providerLabel: res.providerLabel, url: res.remoteMeta.url }, identity: res.identity, cleanup: res.cleanup };
+      await routeImportedFile(res.file, res.kind, meta, target);
+    } catch (e) {
+      $('projNote').textContent = `Could not auto-fetch ${ref.name || target}: ${e.message}. Use the buttons below to fetch or open locally.`;
+    }
+  };
+  await tryAutoFetch(manifest.model, 'model', M);
+  await tryAutoFetch(manifest.cloud, 'scan', C);
+  checkPendingProjectRestore();
+  updateProjectUI();
+}
+async function openProjectOrAlignFile(f) {
+  try {
+    const parsed = parseProjectManifest(await f.text());
+    if (!parsed.ok) return fit(parsed.error);
+    if (parsed.kind === 'legacy-alignment') {
+      const j = parsed.data;
+      if (!M || !C) return fit('Open the steel and the scan first, then load the alignment.');
+      $('unitC').value = j.scanUnits; cloudInfo(); alignMethod = 'loaded'; move(fromWorld(j.matrix)); drawPairs(); fit('Alignment loaded.');
+      return;
+    }
+    await openProjectManifest(parsed.manifest);
+  } catch {
+    fit('That is not a valid ScanFlow project or alignment file.');
+  }
 }
 
 /* ---------- Alignment files and snapshots ---------- */
 const dl = Promise.resolve(window.claude?.use?.('downloads')).catch(() => null);
 async function save(filename, data, type) { const d = await dl; if (d) { try { await d.save({ filename, data }); } catch { fit('The save was declined.'); } } else if (window.claude) fit('Saving is not available in this view.'); else { const a = el('a', '', { href: URL.createObjectURL(new Blob([data], { type })), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); } }
-async function loadAlign(f) { try { const j = JSON.parse(await f.text()); if (j.app !== 'ScanFlow' || j.matrix?.length !== 16 || !j.matrix.every(Number.isFinite) || !UNITS.some(u => u[0] === j.scanUnits)) throw 0; if (!M || !C) return fit('Open the steel and the scan first, then load the alignment.'); $('unitC').value = j.scanUnits; cloudInfo(); move(fromWorld(j.matrix)); drawPairs(); fit('Alignment loaded.'); } catch { fit('That is not a ScanFlow alignment file.'); } }
+async function loadAlign(f) { return openProjectOrAlignFile(f); }
 
 /* ---------- Wiring ---------- */
 $('openM').onclick = () => $('fileM').click(); $('openC').onclick = () => $('fileC').click(); $('loadA').onclick = () => $('fileA').click();
+$('cloudM').onclick = () => openCloudDialog('model'); $('cloudC').onclick = () => openCloudDialog('scan');
+$('saveProj').onclick = exportProject; $('openProj').onclick = () => $('fileProj').click();
+$('fileProj').onchange = e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openProjectOrAlignFile(f); };
+$('projApplyAnyway').onclick = () => { if (activeProject) applyProjectAlignmentNow(activeProject); };
+$('projSkipAlign').onclick = () => { pendingProjectAlign = null; $('projWarn').hidden = true; if (activeProject) applyProjectViewAndMetadata(activeProject); $('projNote').textContent = 'Kept current alignment; restored view and notes.'; };
+$('annAdd').onclick = () => addAnnotation();
+$('annText').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addAnnotation(); } };
+$('cloudClose').onclick = closeCloudDialog;
+$('cloudDlg').addEventListener('click', e => { if (e.target === $('cloudDlg')) closeCloudDialog(); });
+$('cloudUrl').oninput = previewCloudUrl;
+$('cloudUrl').onkeydown = e => { if (e.key === 'Enter' && !$('cloudGo').disabled) { e.preventDefault(); startCloudImport(); } };
+$('cloudGKey').oninput = previewCloudUrl;
+$('cloudConnCheck').onclick = refreshConnectorStatus;
+$('cloudProbe').onclick = probeCloudDialog;
+$('cloudGo').onclick = () => startCloudImport();
+$('cloudRetry').onclick = () => startCloudImport();
+$('cloudCancel').onclick = () => { cloudState.abort?.abort(); };
+$('cloudManualPick').onclick = () => $('cloudManualFile').click();
+$('cloudManualFile').onchange = async e => {
+  const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+  const ctx = cloudState.manualContext;
+  const meta = ctx ? { source: { type: 'cloud', provider: ctx.provider, providerLabel: ctx.providerLabel, url: ctx.url } } : { source: { type: 'local' } };
+  try {
+    const fmt = detectFormatFromName(f.name);
+    await routeImportedFile(f, fmt.kind, meta, $('cloudTarget').value);
+    if (ctx) { addRecentLink({ url: ctx.url, provider: ctx.provider, providerLabel: ctx.providerLabel, filename: f.name, kind: fmt.kind }); renderRecentLinks(); }
+    closeCloudDialog();
+  } catch (err) { setCloudError(err); }
+};
+$('cloudRecentOpt').onchange = () => { setRecentLinksEnabled($('cloudRecentOpt').checked); renderRecentLinks(); };
+$('cloudRecentClear').onclick = () => { clearRecentLinks(); renderRecentLinks(); };
 for (const i of ['fileM', 'fileC', 'fileA']) $(i).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
 $('clearM').onclick = () => { dropModel(); if (C) place(); buttons(); }; $('clearC').onclick = () => { dropCloud(); buttons(); };
 $('unitM').onchange = () => setModel(M.base, M.name, M.size, null, $('unitM').value);
 $('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetFoundation(); resetPairs(); if (M) { C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
 $('faces').onclick = () => setTool(tool === 'faces' ? 'orbit' : 'faces'); $('clearFaces').onclick = () => { faces = []; pending = null; drawPairs(); if (picking(tool)) alignPrompt(); };
 $('solveF').onclick = () => {
-  const T = solveFaces(faces, $('plumb').checked), lk = lockedDirs(); if (picking(tool)) setTool('orbit'); move(T); drawPairs();
+  const T = solveFaces(faces, $('plumb').checked), lk = lockedDirs(); if (picking(tool)) setTool('orbit'); alignMethod = 'faces'; move(T); drawPairs();
   const g = faces.map(f => faceGap(f)), off = Math.max(...g.map(x => Math.abs(x.off))), deg = Math.max(...g.map(x => x.deg));
   fit(`Lined up on ${faces.length} face${faces.length > 1 ? 's' : ''}, ${lk} of 3 directions locked. Worst face is off by ${ftin(off)} and ${deg.toFixed(2)}°.` + (deg > 2 ? ' That angle is large: check that each pair is the same face, picked from the same side.' : lk < 3 ? ' Add a face pointing another way to lock the rest.' : ' Fine fit would average over all the steel and pull it off these faces, so skip it if these are your control faces.'));
 };
 $('pick').onclick = () => setTool(tool === 'align' ? 'orbit' : 'align'); $('clearPairs').onclick = () => { pairs = []; pending = null; drawPairs(); if (tool === 'align') alignPrompt(); }; $('plumb').onchange = buttons;
-$('solve').onclick = () => { const T = solvePairs(pairs, $('plumb').checked); if (tool === 'align') setTool('orbit'); move(T); drawPairs(); const w = Math.max(...pairs.map(p => p.m.distanceTo(p.s.clone().applyMatrix4(T)))); fit(`Lined up on ${pairs.length} pairs. Worst pair is off by ${ftin(w)}.` + (w > 2 * IN ? ' That is a lot: check the scan units and the picks.' : ' Run Fine fit to tighten it.')); };
+$('solve').onclick = () => { const T = solvePairs(pairs, $('plumb').checked); if (tool === 'align') setTool('orbit'); alignMethod = 'pairs'; move(T); drawPairs(); const w = Math.max(...pairs.map(p => p.m.distanceTo(p.s.clone().applyMatrix4(T)))); fit(`Lined up on ${pairs.length} pairs. Worst pair is off by ${ftin(w)}.` + (w > 2 * IN ? ' That is a lot: check the scan units and the picks.' : ' Run Fine fit to tighten it.')); };
 async function heavy(fn) { busy = true; buttons(); try { await fn(); } catch (e) { console.error(e); fit(e.message); } busy = false; buttons(); }
 $('fine').onclick = () => heavy(fineFit); $('runDev').onclick = () => heavy(runDev); $('center').onclick = () => { move(centerT()); drawPairs(); };
 $('undo').onclick = () => { const T = history.pop(); $('undo').disabled = !history.length; if (T) { move(T, false); drawPairs(); fit('Move undone.'); } };
@@ -1735,8 +2370,9 @@ function renderChangelog() { const box = $('releaseList'); box.replaceChildren()
 renderChangelog();
 $('ver').textContent = 'v' + VERSION;
 $('ver').onclick = () => $('release').showModal(); $('releaseClose').onclick = () => $('release').close(); $('release').addEventListener('click', e => { if (e.target === $('release')) $('release').close(); });
+updateAnnotationsUI();
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, detectProvider, resolveShareUrl, probeRemoteFile, downloadCloudFile, createProjectManifest, parseProjectManifest, compareFileIdentity, openCloudDialog, exportProject, openProjectManifest, addAnnotation, get activeProject() { return activeProject; }, get measures() { return measures; }, get annotations() { return annotations; }, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
 sample().catch(e => fail('C', e));
 </script>
 </body>
