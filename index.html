@@ -70,6 +70,15 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
 .concList{display:grid;gap:4px;font-size:13px;max-height:140px;overflow:auto;padding:4px 0}.concList label{display:flex;gap:8px;align-items:center;min-height:24px}.concList span{flex:1}.concList i{font-style:normal;color:var(--soft)}
 .surfList{display:grid;gap:6px;max-height:210px;overflow:auto;font-size:13px}.surfItem{display:flex;gap:6px;align-items:center;padding:5px 7px;border:1px solid var(--line);border-radius:4px;background:var(--field)}.surfItem .meta{flex:1;min-width:0;line-height:1.25}.surfItem b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.surfItem small{color:var(--soft)}.surfItem button{min-height:28px;padding:0 8px;font-size:12px;flex:none}
 .pill{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:600;text-transform:uppercase}.pill.control{background:#2fb58a33;color:light-dark(#126c50,#5ce0b5)}.pill.locked{background:#ffd23f33;color:light-dark(#7a5c00,#ffd23f)}.pill.check{background:#7cc4ff33;color:light-dark(#1769aa,#7cc4ff)}.pill.discrepant{background:#ef4a3533;color:light-dark(#a52212,#ff8778)}
+.cadCard{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--field);font-size:13px}
+.cadRow{display:grid;grid-template-columns:108px minmax(0,1fr) auto;gap:6px;align-items:center}
+.cadRow label{font-size:13px;color:var(--soft)}
+.cadVal{font:600 14px/1.25 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);overflow-x:auto;white-space:nowrap}
+.cadRow button{min-height:32px;padding:0 10px;font-size:12px}
+.cadMono{font:500 12px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg);word-break:break-all;margin:0}
+.cadCheck{margin:0;padding-inline-start:18px;font-size:13px;color:var(--soft);display:grid;gap:4px}.cadCheck b{color:var(--ink)}
+.cadPreviewBox{padding:8px 10px;border:1px solid #d4a718;border-left:3px solid #d4a718;background:light-dark(#fef7dc,#2c2718);border-radius:4px;font-size:13px;display:grid;gap:4px}
+.cadSubNote{font-size:12px;color:var(--soft);margin:0}
 </style>
 <div id="panel">
   <claude-header><h1 class="brand"><img src="assets/scanflow.svg" alt="ScanFlow"></h1><button type="button" class="ver" id="ver" aria-label="Version and changelog" title="Show release history"></button><a class="iss" href="https://github.com/meistro57/ScanFlow/issues" target="_blank" rel="noopener noreferrer">Issues</a></claude-header>
@@ -170,6 +179,80 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
     <div class="row"><button id="fndPreview" class="go" disabled>Preview alignment</button><button id="fndAccept" class="go" hidden>Accept alignment</button><button id="fndCancel" hidden>Cancel preview</button></div>
     <p class="note" id="fndNote" role="status"></p>
     <div class="row"><label><input type="checkbox" id="fndTilt" checked>Solve pitch and roll when wall faces are reliable</label></div>
+  </div></details>
+
+  <details open id="dCad"><summary>CAD Placement / Advance Steel</summary><div class="body">
+    <div class="row" style="justify-content:space-between;gap:6px">
+      <span class="badge" id="cadStatusBadge">Waiting for files</span>
+      <span class="badge" id="cadCorrBadge" hidden></span>
+    </div>
+    <p class="note" id="cadSourceMeta">Open a steel model and a point cloud to inspect Advance Steel placement coordinates.</p>
+    <div id="cadSampleWarn" class="warnBox" hidden>Built-in sample files are loaded. Open real IFC and E57 files before entering values in Advance Steel.</div>
+    <div id="cadPreviewBox" class="cadPreviewBox" hidden>
+      <div><b id="cadPreviewTitle">Preview (uncommitted)</b> — <span id="cadPreviewDesc">Accept alignment to commit these values.</span></div>
+      <div class="cadMono" id="cadPreviewVals"></div>
+      <div class="cadSubNote" id="cadPreviewDelta"></div>
+    </div>
+    <div id="cadTiltWarn" class="warnBox low" hidden></div>
+    <p class="note"><b>Absolute CAD insertion pose</b> of the original scan file <code>0,0,0</code> origin in model WCS (not incremental deltas, recenter pivot, or cloud centroid). Stored transform stays full precision.</p>
+    <div class="f">
+      <label for="cadUnit">CAD units</label><select id="cadUnit"><option value="ft" selected>Decimal feet (ft)</option><option value="in">Decimal inches (in)</option><option value="mm">Millimetres (mm)</option></select>
+      <label for="cadPrec">Display precision</label><select id="cadPrec"><option value="2">2 decimals</option><option value="3">3 decimals</option><option value="4" selected>4 decimals</option><option value="6">6 decimals</option><option value="full">Full precision</option></select>
+    </div>
+    <div id="cadReadout" class="cadCard">
+      <div class="cadRow"><label id="cadLblX">Position X (ft)</label><div class="cadVal" id="cadValX">—</div><button type="button" id="cadCopyX" disabled>Copy</button></div>
+      <div class="cadRow"><label id="cadLblY">Position Y (ft)</label><div class="cadVal" id="cadValY">—</div><button type="button" id="cadCopyY" disabled>Copy</button></div>
+      <div class="cadRow"><label id="cadLblZ">Position Z (ft)</label><div class="cadVal" id="cadValZ">—</div><button type="button" id="cadCopyZ" disabled>Copy</button></div>
+      <div class="cadRow"><label for="cadValRot">Rotation Z (deg)</label><div class="cadVal" id="cadValRot">—</div><button type="button" id="cadCopyRot" disabled>Copy</button></div>
+      <p class="cadSubNote" id="cadRotAlt">CCW positive about CAD +Z.</p>
+      <div class="cadRow"><label>Pitch / Roll</label><div class="cadVal" id="cadValTilt">—</div><span class="pill control" id="cadLevelPill">Level</span></div>
+    </div>
+    <div class="row">
+      <button type="button" id="cadCopyAll" class="go" disabled>Copy all</button>
+      <button type="button" id="cadExportCsv" disabled>Export CSV</button>
+      <button type="button" id="cadExportJson" disabled>Export JSON</button>
+    </div>
+    <p class="note" id="cadCopyNote" role="status"></p>
+
+    <details id="cadRigidDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0">Full 3D rigid matrix &amp; quaternion</summary><div class="body" style="padding-bottom:6px">
+      <p class="note">Full-precision 6-DoF rigid transform (meters, <code>p_model_m = M × p_cloud_m</code>). Required whenever pitch or roll is non-zero.</p>
+      <div class="row" style="justify-content:space-between"><span class="note">Quaternion (x, y, z, w)</span><button type="button" id="cadCopyQuat" style="min-height:28px;font-size:12px;flex:0 0 auto" disabled>Copy</button></div>
+      <pre class="cadMono" id="cadQuatVal">—</pre>
+      <div class="row" style="justify-content:space-between"><span class="note">4×4 Matrix (col-major, m)</span><button type="button" id="cadCopyMat" style="min-height:28px;font-size:12px;flex:0 0 auto" disabled>Copy</button></div>
+      <pre class="cadMono" id="cadMatVal">—</pre>
+    </div></details>
+
+    <details id="cadCorrDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0">RCP/RCS origin correspondence &amp; check</summary><div class="body" style="padding-bottom:6px">
+      <p class="note" id="cadCorrNote">ReCap RCP/RCS and E57 exports do not always share the same origin or units. Correspondence is <b>unverified</b> until checked on a known point.</p>
+      <div class="f">
+        <label for="cadOffX" id="cadOffLblX">RCP origin ΔX (ft)</label><input type="number" id="cadOffX" value="0" step="0.0001">
+        <label for="cadOffY" id="cadOffLblY">RCP origin ΔY (ft)</label><input type="number" id="cadOffY" value="0" step="0.0001">
+        <label for="cadOffZ" id="cadOffLblZ">RCP origin ΔZ (ft)</label><input type="number" id="cadOffZ" value="0" step="0.0001">
+        <label for="cadOffRot">RCP ΔRot Z (deg)</label><input type="number" id="cadOffRot" value="0" step="0.001">
+      </div>
+      <div class="row"><button type="button" id="cadOffApply" disabled>Apply offset</button><button type="button" id="cadOffReset" disabled>Reset offset</button></div>
+      <p class="subhead">Verify with known point</p>
+      <div class="row"><button type="button" id="cadPickPt" disabled>Pick check point on scan</button><button type="button" id="cadClearPt" disabled>Clear</button></div>
+      <dl id="cadCheckInfo"></dl>
+      <div class="f">
+        <label for="cadVerifyMode">Check mode</label><select id="cadVerifyMode"><option value="observed" selected>Observed in Advance Steel WCS (after entry)</option><option value="raw-rcp">Raw RCP/RCS point (attached at 0,0,0, 0°)</option></select>
+        <label for="cadObsX" id="cadObsLblX">CAD/RCP X (ft)</label><input type="number" id="cadObsX" step="0.0001">
+        <label for="cadObsY" id="cadObsLblY">CAD/RCP Y (ft)</label><input type="number" id="cadObsY" step="0.0001">
+        <label for="cadObsZ" id="cadObsLblZ">CAD/RCP Z (ft)</label><input type="number" id="cadObsZ" step="0.0001">
+      </div>
+      <div class="row"><button type="button" id="cadVerifyRun" class="go" disabled>Verify / solve offset</button><button type="button" id="cadApplySolved" hidden>Apply computed offset</button></div>
+      <div id="cadVerifyResult" class="warnBox" hidden></div>
+    </div></details>
+
+    <details id="cadCheckDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0">Advance Steel entry checklist</summary><div class="body" style="padding-bottom:6px">
+      <ol class="cadCheck">
+        <li>Set Advance Steel <b>UCS to World (WCS)</b> and confirm drawing units match <b>CAD units</b> above.</li>
+        <li>Run <code>POINTCLOUDATTACH</code> for the RCP/RCS with Scale = <b>1</b> (or attach at 0,0,0 / 0° first).</li>
+        <li>Open <b>Properties</b>, select the point cloud, and paste <b>Position X, Y, Z</b> and <b>Rotation</b> (CCW about +Z).</li>
+        <li>If <b>Pitch / Roll</b> is flagged above, do not rely on 2D X/Y/Z + yaw alone — re-align level or export the 3D matrix/quaternion.</li>
+        <li>Check one physical reference point (column base or wall corner) in Advance Steel against <b>Verify with known point</b> to confirm RCP/RCS origin &amp; units match the E57.</li>
+      </ol>
+    </div></details>
   </div></details>
 
   <details open><summary>Appearance</summary><div class="body">
@@ -602,6 +685,7 @@ import { fitPlane, solveFoundation, addPick, dropPick, truncatePicks, clearPicks
 import { classifyConcreteElements, autoAlignFoundation } from './foundation-auto.mjs';
 import { CLOUD_ERROR_CODES, CloudImportError, detectProvider, resolveShareUrl, detectFormatFromName, probeRemoteFile, downloadCloudFile, checkLocalConnector, computeFileIdentity, CloudMetaCache, isRecentLinksEnabled, setRecentLinksEnabled, getRecentLinks, addRecentLink, clearRecentLinks, formatBytes, formatSpeed } from './cloud-import.mjs';
 import { PROJECT_SCHEMA, createProjectManifest, parseProjectManifest, compareFileIdentity } from './project-manifest.mjs';
+import { CAD_PLACEMENT_SCHEMA, CAD_UNITS, getUnitInfo, fromMeters, toMeters, formatNumber, localToWorldMatrix, worldToLocalMatrix, composeCadWorldMatrix, decomposeWorldTransform, defaultCorrespondence, hasCustomCorrespondence, applyCorrespondenceToWorld, deriveCorrespondenceFromRawPoint, verifyKnownPointInCad, buildCadPlacementReport, formatCadPlacementCopyText, exportCadPlacementCsv, exportCadPlacementJson, applyMat4Point } from './cad-placement.mjs';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), IN = 0.0254;
@@ -654,9 +738,15 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const CHANGELOG = [{
   version: VERSION, date: '2026-12-28', changes: [
+    'Added dedicated CAD Placement / Advance Steel panel with continuous live readout of absolute X, Y, Z insertion (for the original scan file 0,0,0 origin) and CCW Z-rotation, with clear separation between committed poses and uncommitted previews.',
+    'Unified Manual alignment and CAD Placement on a single canonical transform module (cad-placement.mjs) supporting decimal feet, decimal inches and millimetres, configurable display precision without rounding stored transforms, individual Copy buttons, Copy all, full-precision CSV and JSON exports.',
+    'Added pitch/roll tilt detection and explicit flagging with full 3D rigid matrix and quaternion export (never silently flattening tilted scans), explicit RCP/RCS vs E57 origin correspondence offsets, known-point verification workflow and an Advance Steel entry checklist.'
+  ]
+}, {
+  version: '1.5.0', date: '2026-12-28', changes: [
     'Added Open from Cloud with extensible provider adapters for Autodesk Drive, Google Drive, Dropbox, OneDrive and direct HTTPS (including APS/S3 signed URLs), streaming progress, cancellation, OPFS large-file buffering, content validation and honest fallback workflows.',
     'Added optional loopback-only local cloud connector (cloud-connector.mjs / serve.sh --connector) with SSRF, unsafe-redirect and download-size protections for providers that block browser CORS.',
     'Added portable ScanFlow project manifests (.scanflow.json) preserving file references, file-change identity checks, alignment, units, visibility, camera, section box, measurements, inspection notes, tolerances and automatic foundation alignment summaries — with opt-in cloud URL sharing and zero embedded credentials.'
@@ -686,19 +776,20 @@ const CHANGELOG = [{
     'Added part hiding, oxide-red beams and plates, version display and a GitHub Issues shortcut.'
   ]
 }];
-let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], annotations = [], mStart = null, busy = false, dirty = true, alignMethod = 'initial';
+let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], annotations = [], mStart = null, busy = false, dirty = true, alignMethod = 'initial', alignCommitted = false, alignUpdatedAt = null;
 let activeProject = null, pendingProjectAlign = null;
 const cloudMetaCache = new CloudMetaCache();
 const cloudState = { abort: null, connector: null, lastResolved: null, lastProbe: null, lastError: null, manualContext: null };
 const found = { picks: [], preview: null, result: null, baseT: null, accepted: false, msg: null };
 const autoFound = { running: false, worker: null, result: null, selected: 0, preview: null, baseT: null, lockedPairs: [], typeOverrides: null, runId: 0 };
+const cadState = { unit: 'ft', precision: 4, correspondence: defaultCorrespondence(), checkPointE57Meters: null, lastVerify: null, committedReport: null, previewReport: null };
 const redraw = () => { dirty = true; };
 const hidden = new Set(), touched = new Set();
 const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
 for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
 const unit = v => UNITS.find(u => u[0] === v)[2];
 const tip = t => { $('tip').textContent = t; };
-const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', rotate: 'Drag left or right to turn the scan around its centre. Hold Shift for fine turns. Esc leaves rotate mode.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.' };
+const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', rotate: 'Drag left or right to turn the scan around its centre. Hold Shift for fine turns. Esc leaves rotate mode.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.', cadcheck: 'CAD verification: click a recognizable point on the point cloud (such as a column base or wall corner). Esc cancels.' };
 
 /* ---------- Bounds and views ---------- */
 const boxM = () => M && steel.visible ? M.box.clone() : new THREE.Box3();
@@ -753,8 +844,8 @@ function draw(moving) {
 /* ---------- Model ---------- */
 function dropModel() {
   M?.worker?.terminate(); M?.cleanup?.(); steel.traverse(o => o.geometry?.dispose()); steel.clear(); select(null); M = null; $('unitRowM').hidden = true;
-  hidden.clear(); touched.clear(); hideUI(); resetFoundation();
-  $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); updateProjectUI(); redraw();
+  hidden.clear(); touched.clear(); hideUI(); resetFoundation(); cadState.lastVerify = null;
+  $('types').replaceChildren(el('p', 'Load a model to list its parts.', { className: 'note' })); $('infoM').textContent = 'No model loaded.'; clearDev(); resetPairs(); sectionUI(); updateProjectUI(); updateCadPlacementUI(); redraw();
 }
 async function setModel(d, name, size, worker, unitName, meta = null) {
   dropModel();
@@ -823,7 +914,7 @@ function select(hit) {
 function addRows(rows) { for (const [k, v] of rows) if (v) $('sel').append(el('dt', k), el('dd', v)); }
 
 /* ---------- Point cloud ---------- */
-function dropCloud() { C?.cleanup?.(); for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; resetFoundation(); resetPairs(); devText(''); fit(''); sectionUI(); updateProjectUI(); redraw(); }
+function dropCloud() { C?.cleanup?.(); for (const p of cloud.children) p.geometry.dispose(); cloud.clear(); C = null; $('infoC').textContent = 'No scan loaded.'; history = []; $('undo').disabled = true; alignMethod = 'initial'; alignCommitted = false; alignUpdatedAt = null; cadState.correspondence = defaultCorrespondence(); cadState.checkPointE57Meters = null; cadState.lastVerify = null; wipe(gCad); resetFoundation(); resetPairs(); devText(''); fit(''); sectionUI(); updateProjectUI(); updateCadPlacementUI(); redraw(); }
 function setCloud(d, name, size, unitName, meta = null) {
   dropCloud();
   const fmt = detectFormatFromName(name);
@@ -844,34 +935,40 @@ function cloudInfo() {
 function applyT() {
   const k = unit($('unitC').value), T = autoFound.preview?.T || found.preview?.T || C.T;
   cloud.matrix.copy(T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
-  const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); sectionUI(); redraw();
+  const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); sectionUI(); updateCadPlacementUI(); drawCadMarkers(); redraw();
 }
 const key = () => M && C ? `scanflow:${M.name}:${M.size}|${C.name}:${C.size}` : null;
-const worldT = () => { const k = unit($('unitC').value), o = C.origin.map(v => -v * k); return new THREE.Matrix4().makeTranslation(...M.origin).multiply(C.T).multiply(new THREE.Matrix4().makeTranslation(...o)); };
-function fromWorld(e) { const k = unit($('unitC').value); return new THREE.Matrix4().makeTranslation(...M.origin.map(v => -v)).multiply(new THREE.Matrix4().fromArray(e)).multiply(new THREE.Matrix4().makeTranslation(...C.origin.map(v => v * k))); }
+const worldT = (TLocal = null) => { const k = unit($('unitC').value); return new THREE.Matrix4().fromArray(localToWorldMatrix((TLocal || C.T).elements, M.origin, C.origin, k)); };
+function fromWorld(e) { const k = unit($('unitC').value); return new THREE.Matrix4().fromArray(worldToLocalMatrix(e, M.origin, C.origin, k)); }
 function remember() { try { const k = key(); if (k && !C.sample) localStorage.setItem(k, JSON.stringify({ unit: $('unitC').value, m: worldT().elements })); } catch {} }
 function move(T, keep = true) {
   found.preview = null; found.result = null;
   autoFound.preview = null;
-  if (keep) { history.push(C.T.clone()); $('undo').disabled = false; }
+  if (keep) {
+    history.push({ T: C.T.clone(), method: alignMethod, committed: alignCommitted, updatedAt: alignUpdatedAt });
+    $('undo').disabled = false;
+    alignCommitted = true;
+    alignUpdatedAt = new Date().toISOString();
+  }
   C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI(); drawAutoFound(); updateAutoUI();
 }
 function centerT() { const k = unit($('unitC').value), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, C.lo[2]).multiplyScalar(k), m = M.box.getCenter(V()); return new THREE.Matrix4().makeTranslation(m.x - c.x, m.y - c.y, M.box.min.z - c.z); }
 function place() {
   if (!C) return; cloudInfo(); history = []; $('undo').disabled = true;
-  if (!M) { C.T.identity(); applyT(); return; }
+  if (!M) { alignMethod = 'initial'; alignCommitted = false; alignUpdatedAt = null; C.T.identity(); applyT(); return; }
   let saved; try { saved = JSON.parse(localStorage.getItem(key())); } catch {}
-  if (saved?.m && !C.sample) { $('unitC').value = saved.unit; cloudInfo(); C.T.copy(fromWorld(saved.m)); applyT(); fit('Used the alignment you saved for these two files.'); return; }
+  if (saved?.m && !C.sample) { $('unitC').value = saved.unit; cloudInfo(); alignMethod = 'saved-local'; alignCommitted = true; alignUpdatedAt = new Date().toISOString(); C.T.copy(fromWorld(saved.m)); applyT(); fit('Used the alignment you saved for these two files.'); return; }
+  alignMethod = 'initial'; alignCommitted = false; alignUpdatedAt = null;
   C.T.copy(fromWorld(new THREE.Matrix4().elements)); applyT();
   const a = M.box, b = boxC(), i = a.clone().intersect(b);
   if (C.sample) return;
   const foot = x => { const s = x.getSize(V()); return x.isEmpty() ? 0 : s.x * s.y; };
   if (!i.isEmpty() && foot(i) > 0.25 * Math.min(foot(a), foot(b))) fit('Both files share the same coordinates, so the scan stayed where the file put it.');
-  else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
+  else { alignMethod = 'auto-centered'; C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); updateProjectUI(); checkPendingProjectRestore(); view('iso'); redraw(); }
-function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; }
+function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); updateProjectUI(); updateCadPlacementUI(); checkPendingProjectRestore(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; for (const id of ['cadCopyX', 'cadCopyY', 'cadCopyZ', 'cadCopyRot', 'cadCopyAll', 'cadExportCsv', 'cadExportJson', 'cadCopyQuat', 'cadCopyMat', 'cadOffApply', 'cadOffReset', 'cadPickPt', 'cadVerifyRun']) $(id).disabled = !both; $('cadClearPt').disabled = !both || !cadState.checkPointE57Meters; $('cadPickPt').setAttribute('aria-pressed', tool === 'cadcheck'); $('cadPickPt').textContent = tool === 'cadcheck' ? 'Cancel pick' : 'Pick check point on scan'; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
 /* ---------- Picking ---------- */
@@ -913,7 +1010,7 @@ function dot(p, color, group) { const g = new THREE.BufferGeometry().setFromPoin
 function line(a, b, color, group) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; group.add(l); }
 function tag(p, text, group) { const b = el('b', text); $('tags').append(b); tags.push({ p, b, group }); }
 function placeTags() { for (const t of tags) { const q = t.p.clone().project(cam), on = q.z < 1 && q.z > -1; t.b.hidden = !on; if (on) t.b.style.transform = `translate(${(q.x + 1) / 2 * stage.clientWidth + 10}px,${(1 - q.y) / 2 * stage.clientHeight - 30}px)`; } }
-const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gAnn = new THREE.Group(), gFound = new THREE.Group(), gAutoFound = new THREE.Group(); marks.add(gPairs, gMeas, gAnn, gFound, gAutoFound);
+const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gAnn = new THREE.Group(), gFound = new THREE.Group(), gAutoFound = new THREE.Group(), gCad = new THREE.Group(); marks.add(gPairs, gMeas, gAnn, gFound, gAutoFound, gCad);
 function drawMeasures() {
   wipe(gMeas);
   for (const m of measures) {
@@ -1595,7 +1692,7 @@ function setTool(t) {
   if (tool === 'walk' && t !== 'walk') orbit.target.copy(cam.position).addScaledVector(cam.getWorldDirection(V()), 6);
   tool = t; if (t === 'walk') { setFlat(false); renderer.domElement.focus({ preventScroll: true }); } keys.clear(); orbit.enabled = t !== 'walk' && t !== 'rotate'; mStart = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === t); $('pick').setAttribute('aria-pressed', t === 'align'); $('pick').textContent = t === 'align' ? 'Stop picking' : 'Pick matching points'; $('faces').setAttribute('aria-pressed', t === 'faces'); $('faces').textContent = t === 'faces' ? 'Stop picking' : 'Match faces';
-  if (t === 'found') foundPrompt(); else if (picking(t)) alignPrompt(); else if (t === 'rotate' && !(M && C)) tip('Open the steel and the scan to rotate the cloud.'); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); redraw();
+  if (t === 'found') foundPrompt(); else if (picking(t)) alignPrompt(); else if (t === 'rotate' && !(M && C)) tip('Open the steel and the scan to rotate the cloud.'); else tip(TIPS[t]); if (t !== 'walk') orbit.update(); buttons(); redraw();
 }
 const cv = renderer.domElement; let down = null, rotDrag = null;
 cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, far: false, b: e.button }; if (tool === 'walk') { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } else if (tool === 'rotate' && e.button === 0) startRotateDrag(e); });
@@ -1612,6 +1709,7 @@ function click(e) {
   aim(e);
   if (tool === 'orbit' || tool === 'walk') { const s = steel.visible ? pickSteel() : null, c = s && pickCloud(); select(s && !(c && c.distance < s.distance - 0.15) ? s : null); }
   else if (tool === 'found') foundClick();
+  else if (tool === 'cadcheck') cadCheckClick();
   else if (tool === 'hide') {
     const h = pickSteel(); if (!h) return tip('No steel there. Click a steel part to hide it.');
     hideElement(h);
@@ -1646,7 +1744,7 @@ function rotateScan(axis, deg) {
   if (!Number.isFinite(deg) || Math.abs(deg) < 1e-9) return fit('Enter a non-zero rotation angle in degrees.');
   foundClearPreview(); autoFoundClearPreview();
   const c = boxC().getCenter(V()), m = rotationMatrix(c, axis, deg);
-  move(m.multiply(C.T)); drawPairs();
+  alignMethod = 'rotate'; move(m.multiply(C.T)); drawPairs();
   fit(`Turned the scan ${deg > 0 ? '+' : ''}${deg.toFixed(2)}° around ${axis === 2 ? 'the vertical axis' : axis === 0 ? 'X' : 'Y'}.`);
 }
 function startRotateDrag(e) {
@@ -1674,24 +1772,28 @@ function finishRotateDrag(commit = true) {
     tip(TIPS.rotate);
     return;
   }
-  history.push(d.T); $('undo').disabled = false; remember(); drawPairs(); drawFound();
+  history.push({ T: d.T, method: alignMethod, committed: alignCommitted, updatedAt: alignUpdatedAt });
+  alignMethod = 'rotate'; alignCommitted = true; alignUpdatedAt = new Date().toISOString();
+  $('undo').disabled = false; remember(); drawPairs(); drawFound(); updateCadPlacementUI();
   fit(`Turned the scan ${d.deg > 0 ? '+' : ''}${d.deg.toFixed(2)}° around the vertical axis.`);
   tip(`${TIPS.rotate} Last turn: ${d.deg.toFixed(2)}°.`);
 }
 function readManual() {
   if (!M || !C) return;
-  const e = worldT().elements, ft = 1 / 0.3048;
-  $('manX').value = (e[12] * ft).toFixed(4); $('manY').value = (e[13] * ft).toFixed(4); $('manZ').value = (e[14] * ft).toFixed(4);
-  $('manRot').value = (Math.atan2(e[1], e[0]) * 180 / Math.PI).toFixed(4);
-  const tilt = Math.abs(e[2]) + Math.abs(e[6]) + Math.abs(e[8]) + Math.abs(e[9]) + Math.abs(e[10] - 1);
-  $('manNote').textContent = tilt > 1e-6 ? 'Current scan has pitch or roll; the fields show horizontal rotation only.' : `Read current placement: X ${$('manX').value}, Y ${$('manY').value}, Z ${$('manZ').value} ft, rotation ${$('manRot').value}°.`;
+  const d = decomposeWorldTransform(worldT().elements);
+  $('manX').value = formatNumber(d.insertionByUnit.ft[0], 4);
+  $('manY').value = formatNumber(d.insertionByUnit.ft[1], 4);
+  $('manZ').value = formatNumber(d.insertionByUnit.ft[2], 4);
+  $('manRot').value = formatNumber(d.yawDeg, 4);
+  $('manNote').textContent = d.hasTilt
+    ? `Current scan has pitch (${formatNumber(d.pitchDeg, 2)}°) or roll (${formatNumber(d.rollDeg, 2)}°); the fields show horizontal rotation only. See CAD Placement for full 3D matrix.`
+    : `Read current placement: X ${$('manX').value}, Y ${$('manY').value}, Z ${$('manZ').value} ft, rotation ${$('manRot').value}°.`;
 }
 function manualT() {
   const vals = ['manX', 'manY', 'manZ', 'manRot'].map(id => +$(id).value);
   if (!vals.every(Number.isFinite)) return null;
-  const [x, y, z, rot] = vals, P = V(x, y, z).multiplyScalar(0.3048);
-  const W = new THREE.Matrix4().makeTranslation(P.x, P.y, P.z).multiply(new THREE.Matrix4().makeRotationZ(rot * Math.PI / 180));
-  return fromWorld(W.elements);
+  const [x, y, z, rotationZDeg] = vals;
+  return fromWorld(composeCadWorldMatrix({ x, y, z, rotationZDeg, unit: 'ft' }));
 }
 function applyManual() {
   if (!M || !C) return;
@@ -1701,6 +1803,295 @@ function applyManual() {
   foundClearPreview(); autoFoundClearPreview(); alignMethod = 'manual'; move(T); drawPairs();
   const text = `Applied placement: X ${vals[0]} ft, Y ${vals[1]} ft, Z ${vals[2]} ft, rotation ${vals[3]}°.`;
   $('manNote').textContent = text; fit(text);
+}
+
+/* ---------- CAD Placement / Advance Steel readout, correspondence & export ---------- */
+const ALIGN_METHOD_LABELS = {
+  initial: 'Initial (unaligned)',
+  'auto-centered': 'Auto-centered (unaligned)',
+  manual: 'Manual placement',
+  pairs: 'Point pairs',
+  faces: 'Matched faces',
+  'fine-fit': 'Fine fit to steel',
+  'guided-foundation': 'Guided foundation',
+  'auto-foundation': 'Auto foundation',
+  rotate: 'Rotated',
+  nudge: 'Nudged',
+  center: 'Centered on steel',
+  loaded: 'Loaded alignment',
+  project: 'Restored project',
+  'saved-local': 'Restored saved alignment'
+};
+function cadActiveTransforms() {
+  if (!C) return { committedT: null, previewT: null, previewLabel: null };
+  if (rotDrag) return { committedT: rotDrag.T, previewT: C.T, previewLabel: 'Interactive rotate drag' };
+  if (autoFound.preview) return { committedT: C.T, previewT: autoFound.preview.T, previewLabel: `Auto-align candidate #${autoFound.preview.cand.rank}` };
+  if (found.preview) return { committedT: C.T, previewT: found.preview.T, previewLabel: 'Guided foundation preview' };
+  return { committedT: C.T, previewT: null, previewLabel: null };
+}
+function cadCloudBoundsWorldMeters() {
+  if (!C) return null;
+  const k = unit($('unitC').value);
+  return {
+    min: [0, 1, 2].map(i => (C.lo[i] + C.origin[i]) * k),
+    max: [0, 1, 2].map(i => (C.hi[i] + C.origin[i]) * k)
+  };
+}
+function getCadPlacementReport(which = 'committed') {
+  if (!M || !C) return null;
+  const { committedT, previewT, previewLabel } = cadActiveTransforms();
+  const usePreview = which === 'preview' && Boolean(previewT);
+  const TLocal = usePreview ? previewT : committedT;
+  const status = usePreview ? 'preview' : (alignCommitted ? 'committed' : 'initial');
+  return buildCadPlacementReport({
+    worldE57Elements: worldT(TLocal).elements,
+    correspondence: cadState.correspondence,
+    displayUnit: cadState.unit,
+    precision: cadState.precision,
+    status,
+    alignmentMethod: alignMethod,
+    previewLabel: usePreview ? previewLabel : null,
+    updatedAt: alignUpdatedAt,
+    cloudBoundsWorldMeters: cadCloudBoundsWorldMeters(),
+    model: { name: M.name, format: M.format, schema: M.schema, size: M.size, unit: M.unit || 'm', origin: M.origin, identity: M.identity, sample: M.sample },
+    cloud: { name: C.name, format: C.format, size: C.size, unit: $('unitC').value, origin: C.origin, pointCount: C.n, totalPoints: C.total, identity: C.identity, sample: C.sample },
+    appVersion: VERSION
+  });
+}
+function syncCadUnitLabels() {
+  const u = getUnitInfo(cadState.unit).shortLabel;
+  $('cadLblX').textContent = `Position X (${u})`;
+  $('cadLblY').textContent = `Position Y (${u})`;
+  $('cadLblZ').textContent = `Position Z (${u})`;
+  $('cadOffLblX').textContent = `RCP origin ΔX (${u})`;
+  $('cadOffLblY').textContent = `RCP origin ΔY (${u})`;
+  $('cadOffLblZ').textContent = `RCP origin ΔZ (${u})`;
+  const mode = $('cadVerifyMode').value;
+  const pfx = mode === 'raw-rcp' ? 'Raw RCP' : 'Observed CAD';
+  $('cadObsLblX').textContent = `${pfx} X (${u})`;
+  $('cadObsLblY').textContent = `${pfx} Y (${u})`;
+  $('cadObsLblZ').textContent = `${pfx} Z (${u})`;
+}
+function syncCadOffsetInputs() {
+  const u = cadState.unit;
+  const o = cadState.correspondence.originOffsetE57Meters || [0, 0, 0];
+  $('cadOffX').value = formatNumber(fromMeters(o[0], u), 4);
+  $('cadOffY').value = formatNumber(fromMeters(o[1], u), 4);
+  $('cadOffZ').value = formatNumber(fromMeters(o[2], u), 4);
+  $('cadOffRot').value = formatNumber(cadState.correspondence.rotationOffsetDeg || 0, 4);
+}
+function drawCadMarkers() {
+  wipe(gCad);
+  if (M && C && cadState.checkPointE57Meters) {
+    const { committedT, previewT } = cadActiveTransforms();
+    const T = previewT || committedT;
+    const w = applyMat4Point(worldT(T).elements, cadState.checkPointE57Meters);
+    const localPt = V(w[0] - M.origin[0], w[1] - M.origin[1], w[2] - M.origin[2]);
+    dot(localPt, 0x5ce0b5, gCad);
+    tag(localPt, 'CAD check pt', gCad);
+  }
+}
+function updateCadCheckInfoUI() {
+  const dl = $('cadCheckInfo'); dl.replaceChildren();
+  if (!M || !C || !cadState.checkPointE57Meters) {
+    dl.append(el('dt', 'Check point'), el('dd', 'None selected. Pick a recognizable scan point (e.g. column base corner).'));
+    return;
+  }
+  const u = cadState.unit, us = getUnitInfo(u).shortLabel, prec = cadState.precision;
+  const e57m = cadState.checkPointE57Meters;
+  const { committedT } = cadActiveTransforms();
+  const expM = applyMat4Point(worldT(committedT).elements, e57m);
+  const fmtPt = arr => arr.map(v => formatNumber(fromMeters(v, u), prec)).join(', ') + ` ${us}`;
+  dl.append(
+    el('dt', 'Raw E57 pt'), el('dd', fmtPt(e57m)),
+    el('dt', 'Expected WCS'), el('dd', fmtPt(expM))
+  );
+}
+function updateCadPlacementUI() {
+  syncCadUnitLabels();
+  const statusBadge = $('cadStatusBadge'), corrBadge = $('cadCorrBadge');
+  if (!M || !C) {
+    cadState.committedReport = null; cadState.previewReport = null;
+    statusBadge.className = 'badge'; statusBadge.textContent = 'Waiting for files';
+    corrBadge.hidden = true;
+    $('cadSourceMeta').textContent = 'Open a steel model and a point cloud to inspect Advance Steel placement coordinates.';
+    $('cadSampleWarn').hidden = true;
+    $('cadPreviewBox').hidden = true;
+    $('cadTiltWarn').hidden = true;
+    for (const id of ['cadValX', 'cadValY', 'cadValZ', 'cadValRot', 'cadValTilt', 'cadQuatVal', 'cadMatVal']) $(id).textContent = '—';
+    $('cadRotAlt').textContent = 'CCW positive about CAD +Z.';
+    $('cadLevelPill').textContent = 'Level'; $('cadLevelPill').className = 'pill control';
+    $('cadVerifyResult').hidden = true; $('cadApplySolved').hidden = true;
+    updateCadCheckInfoUI();
+    buttons();
+    return;
+  }
+  const rep = getCadPlacementReport('committed');
+  const prev = cadActiveTransforms().previewT ? getCadPlacementReport('preview') : null;
+  cadState.committedReport = rep;
+  cadState.previewReport = prev;
+  const d = rep.display, methodTxt = ALIGN_METHOD_LABELS[rep.alignmentStatus.method] || rep.alignmentStatus.method;
+
+  if (prev) {
+    statusBadge.className = 'badge medium';
+    statusBadge.textContent = 'Preview active (showing committed below)';
+  } else if (rep.alignmentStatus.isCommitted) {
+    statusBadge.className = 'badge high';
+    statusBadge.textContent = `Committed · ${methodTxt}`;
+  } else {
+    statusBadge.className = 'badge';
+    statusBadge.textContent = methodTxt;
+  }
+
+  corrBadge.hidden = false;
+  const cs = rep.correspondence.status;
+  corrBadge.className = 'badge ' + (cs === 'verified' ? 'high' : cs === 'mismatch' ? 'low' : 'medium');
+  corrBadge.textContent = cs === 'verified' ? 'RCP/E57 verified' : cs === 'mismatch' ? 'RCP/E57 mismatch' : rep.correspondence.hasCustomOffset ? 'RCP offset (unverified)' : 'RCP/E57 unverified';
+
+  const scanOrigTxt = C.origin.map(v => Math.round(v)).join(', ');
+  $('cadSourceMeta').textContent = `Model: ${M.name} (${M.unit || 'm'}) · Scan: ${C.name} (${$('unitC').value}, viewer rebase origin [${scanOrigTxt}])`;
+  $('cadSampleWarn').hidden = !(M.sample || C.sample);
+
+  const pBox = $('cadPreviewBox');
+  if (prev) {
+    pBox.hidden = false;
+    const pd = prev.display, us = pd.unitShort;
+    $('cadPreviewTitle').textContent = `Preview (uncommitted) — ${prev.alignmentStatus.previewLabel}`;
+    $('cadPreviewVals').textContent = `X ${pd.x} ${us} | Y ${pd.y} ${us} | Z ${pd.z} ${us} | RotZ ${pd.rotationZDeg}°`;
+    const dx = prev.values.insertion[cadState.unit][0] - rep.values.insertion[cadState.unit][0];
+    const dy = prev.values.insertion[cadState.unit][1] - rep.values.insertion[cadState.unit][1];
+    const dz = prev.values.insertion[cadState.unit][2] - rep.values.insertion[cadState.unit][2];
+    const dr = prev.values.rotationZDeg - rep.values.rotationZDeg;
+    $('cadPreviewDelta').textContent = `Preview delta from committed: ΔX ${formatNumber(dx, cadState.precision)} ${us}, ΔY ${formatNumber(dy, cadState.precision)} ${us}, ΔZ ${formatNumber(dz, cadState.precision)} ${us}, ΔRot ${formatNumber(dr, cadState.precision)}°. Copy/export uses committed pose until accepted.`;
+  } else pBox.hidden = true;
+
+  const tWarn = $('cadTiltWarn');
+  if (!rep.tilt.canReproduceWithXYZAndYaw) {
+    tWarn.hidden = false;
+    tWarn.textContent = rep.tilt.warning;
+    $('cadRigidDet').open = true;
+  } else {
+    tWarn.hidden = true;
+  }
+
+  $('cadValX').textContent = d.x;
+  $('cadValY').textContent = d.y;
+  $('cadValZ').textContent = d.z;
+  $('cadValRot').textContent = d.rotationZDeg;
+  $('cadRotAlt').textContent = `CCW positive about CAD +Z · 0–360° equivalent: ${d.rotationZDeg360}°`;
+  $('cadValTilt').textContent = `${d.pitchDeg}° / ${d.rollDeg}°`;
+  const pill = $('cadLevelPill');
+  pill.textContent = rep.tilt.canReproduceWithXYZAndYaw ? 'Level' : `Tilted ${formatNumber(rep.tilt.totalTiltDeg, 2)}°`;
+  pill.className = 'pill ' + (rep.tilt.canReproduceWithXYZAndYaw ? 'control' : 'discrepant');
+
+  const q = rep.transform.quaternionXYZW;
+  $('cadQuatVal').textContent = `${q.x}, ${q.y}, ${q.z}, ${q.w}`;
+  $('cadMatVal').textContent = rep.transform.matrixColumnMajorMeters.join(', ');
+  $('cadCorrNote').textContent = rep.correspondence.label + '. ReCap RCP/RCS exports do not always preserve the E57 origin or units.';
+
+  updateCadCheckInfoUI();
+  buttons();
+}
+async function copyText(text, label) {
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const ta = el('textarea', text); ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    $('cadCopyNote').textContent = `Copied ${label}.`;
+  } catch {
+    $('cadCopyNote').textContent = `Could not access clipboard; select and copy ${label} manually.`;
+  }
+}
+function cadExportSlug() {
+  const base = (C?.name || M?.name || 'scanflow').replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'scanflow';
+  return base + '-cad-placement';
+}
+function cadCheckClick() {
+  if (!M || !C) return;
+  const h = pickCloud();
+  if (!h) return tip('No scan point there. Zoom in and click a recognizable point on the point cloud.');
+  const { committedT } = cadActiveTransforms();
+  const k = unit($('unitC').value);
+  const pLocalM = h.point.clone().applyMatrix4(committedT.clone().invert());
+  cadState.checkPointE57Meters = [
+    pLocalM.x + C.origin[0] * k,
+    pLocalM.y + C.origin[1] * k,
+    pLocalM.z + C.origin[2] * k
+  ];
+  cadState.lastVerify = null;
+  $('cadVerifyResult').hidden = true; $('cadApplySolved').hidden = true;
+  setTool('orbit');
+  drawCadMarkers();
+  updateCadPlacementUI();
+  tip('CAD check point recorded. Compare it against Advance Steel in the CAD Placement panel.');
+}
+function applyCadCorrespondenceOffset(originOffsetE57Meters, rotationOffsetDeg = 0, status = 'offset-unverified', note = '') {
+  cadState.correspondence = {
+    status,
+    originOffsetE57Meters: originOffsetE57Meters.slice(),
+    rotationOffsetDeg: Number.isFinite(rotationOffsetDeg) ? rotationOffsetDeg : 0,
+    lastVerification: cadState.correspondence.lastVerification || null,
+    note
+  };
+  syncCadOffsetInputs();
+  updateCadPlacementUI();
+}
+function runCadKnownPointVerification(optsOverride = null) {
+  if (!M || !C) return null;
+  const e57Pt = optsOverride?.e57PointMeters || cadState.checkPointE57Meters;
+  const box = $('cadVerifyResult'), applyBtn = $('cadApplySolved');
+  if (!e57Pt) {
+    box.hidden = false; box.className = 'warnBox low';
+    box.textContent = 'Pick a check point on the scan first.';
+    applyBtn.hidden = true;
+    return null;
+  }
+  const u = optsOverride?.unit || cadState.unit;
+  const mode = optsOverride?.mode || $('cadVerifyMode').value;
+  const vals = optsOverride?.point ? optsOverride.point : ['cadObsX', 'cadObsY', 'cadObsZ'].map(id => +$(id).value);
+  if (!vals.every(Number.isFinite)) {
+    box.hidden = false; box.className = 'warnBox low';
+    box.textContent = 'Enter numeric X, Y, Z coordinates from Advance Steel or ReCap.';
+    applyBtn.hidden = true;
+    return null;
+  }
+  const ptM = vals.map(v => toMeters(v, u));
+  const { committedT } = cadActiveTransforms();
+  const wE57 = worldT(committedT).elements;
+
+  if (mode === 'raw-rcp') {
+    const res = deriveCorrespondenceFromRawPoint({ e57PointMeters: e57Pt, rcpPointMeters: ptM });
+    cadState.lastVerify = { mode, ...res };
+    box.hidden = false;
+    if (!res.ok) { box.className = 'warnBox low'; box.textContent = res.error; applyBtn.hidden = true; return res; }
+    const offDisp = res.originOffsetE57Meters.map(v => formatNumber(fromMeters(v, u), cadState.precision));
+    const us = getUnitInfo(u).shortLabel;
+    box.className = 'warnBox';
+    box.textContent = `Computed RCP origin in E57 frame: ΔX ${offDisp[0]} ${us}, ΔY ${offDisp[1]} ${us}, ΔZ ${offDisp[2]} ${us}. Click "Apply computed offset" to update CAD placement, then verify in Advance Steel.`;
+    applyBtn.hidden = false;
+    return res;
+  }
+  const res = verifyKnownPointInCad({ worldE57Elements: wE57, correspondence: cadState.correspondence, e57PointMeters: e57Pt, observedCadPointMeters: ptM });
+  cadState.lastVerify = { mode, ...res };
+  box.hidden = false;
+  if (!res.ok) { box.className = 'warnBox low'; box.textContent = res.error; applyBtn.hidden = true; return res; }
+  cadState.correspondence.lastVerification = { passed: res.passed, errorMeters: res.errorMeters, checkedAt: new Date().toISOString() };
+  if (res.passed) {
+    cadState.correspondence.status = 'verified';
+    box.className = 'warnBox';
+    box.textContent = `Verified! Observed Advance Steel point matches within ${formatNumber(res.errorInches, 3)}" (${formatNumber(res.errorMm, 2)} mm).`;
+    applyBtn.hidden = true;
+  } else {
+    cadState.correspondence.status = 'mismatch';
+    const us = getUnitInfo(u).shortLabel;
+    const dDisp = res.deltaCadMeters.map(v => formatNumber(fromMeters(v, u), cadState.precision));
+    box.className = 'warnBox low';
+    box.textContent = `Mismatch of ${formatNumber(res.errorInches, 2)}" (${formatNumber(res.errorMm, 1)} mm; ΔX ${dDisp[0]}, ΔY ${dDisp[1]}, ΔZ ${dDisp[2]} ${us}). Click "Apply computed offset" to compensate for an RCP/E57 origin shift (verify a second point to rule out unit/rotation differences).`;
+    applyBtn.hidden = false;
+  }
+  updateCadPlacementUI();
+  return res;
 }
 const typing = e => e.target.closest?.('input:not([type=range]),select,textarea');
 addEventListener('keydown', e => { if ($('release').open) { if (e.key === 'Escape') { e.preventDefault(); $('release').close(); } return; } if ($('cloudDlg').open) { if (e.key === 'Escape') { e.preventDefault(); closeCloudDialog(); } return; } if (e.key === 'Escape') { measures = []; mStart = null; wipe(gMeas); if (tool !== 'orbit') setTool('orbit'); else select(null); redraw(); } if (tool === 'walk' && !typing(e) && !e.ctrlKey && !e.metaKey && /^([wasdqe]|shift|arrow.*)$/i.test(e.key)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
@@ -2067,7 +2458,17 @@ function buildCurrentProjectState() {
     },
     sectionBox: { normalized: sect.slice() },
     inspection: { toleranceInches: +$('tol').value, devMaxInches: 6, measurements: measures, annotations },
-    foundationAuto: buildAutoFoundationSummaryForProject()
+    foundationAuto: buildAutoFoundationSummaryForProject(),
+    cadPlacement: {
+      displayUnit: cadState.unit,
+      precision: cadState.precision,
+      correspondence: {
+        status: cadState.correspondence.status,
+        originOffsetE57Meters: cadState.correspondence.originOffsetE57Meters.slice(),
+        rotationOffsetDeg: cadState.correspondence.rotationOffsetDeg || 0,
+        note: cadState.correspondence.note || ''
+      }
+    }
   };
 }
 function exportProject() {
@@ -2124,6 +2525,22 @@ function applyProjectViewAndMetadata(manifest) {
     if (Array.isArray(manifest.foundationAuto.concreteTypeOverrides)) autoFound.typeOverrides = new Set(manifest.foundationAuto.concreteTypeOverrides);
     if (Array.isArray(manifest.foundationAuto.lockedPairs)) autoFound.lockedPairs = manifest.foundationAuto.lockedPairs.slice();
     updateConcreteUI();
+  }
+  if (manifest.cadPlacement) {
+    const cp = manifest.cadPlacement;
+    if (cp.displayUnit && CAD_UNITS[cp.displayUnit] && ['ft', 'in', 'mm'].includes(cp.displayUnit)) { cadState.unit = cp.displayUnit; $('cadUnit').value = cp.displayUnit; }
+    if (cp.precision === 'full' || Number.isInteger(cp.precision)) { cadState.precision = cp.precision; $('cadPrec').value = String(cp.precision); }
+    if (cp.correspondence) {
+      cadState.correspondence = {
+        ...defaultCorrespondence(),
+        status: cp.correspondence.status || 'unverified',
+        originOffsetE57Meters: Array.isArray(cp.correspondence.originOffsetE57Meters) ? cp.correspondence.originOffsetE57Meters.slice() : [0, 0, 0],
+        rotationOffsetDeg: Number.isFinite(cp.correspondence.rotationOffsetDeg) ? cp.correspondence.rotationOffsetDeg : 0,
+        note: cp.correspondence.note || ''
+      };
+      syncCadOffsetInputs();
+    }
+    updateCadPlacementUI();
   }
   if (manifest.sectionBox?.normalized?.length === 6) {
     sect = manifest.sectionBox.normalized.slice();
@@ -2311,7 +2728,7 @@ $('cloudRecentClear').onclick = () => { clearRecentLinks(); renderRecentLinks();
 for (const i of ['fileM', 'fileC', 'fileA']) $(i).onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) openFiles(f); };
 $('clearM').onclick = () => { dropModel(); if (C) place(); buttons(); }; $('clearC').onclick = () => { dropCloud(); buttons(); };
 $('unitM').onchange = () => setModel(M.base, M.name, M.size, null, $('unitM').value);
-$('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetFoundation(); resetPairs(); if (M) { C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
+$('unitC').onchange = () => { if (!C) return; const s = C.sample; C.sample = false; cloudInfo(); resetFoundation(); resetPairs(); cadState.checkPointE57Meters = null; cadState.lastVerify = null; wipe(gCad); if (M) { alignMethod = 'auto-centered'; alignCommitted = false; C.T.copy(centerT()); applyT(); fit('Units changed, so the scan was centered on the steel again.'); } else applyT(); C.sample = s; view('iso'); };
 $('faces').onclick = () => setTool(tool === 'faces' ? 'orbit' : 'faces'); $('clearFaces').onclick = () => { faces = []; pending = null; drawPairs(); if (picking(tool)) alignPrompt(); };
 $('solveF').onclick = () => {
   const T = solveFaces(faces, $('plumb').checked), lk = lockedDirs(); if (picking(tool)) setTool('orbit'); alignMethod = 'faces'; move(T); drawPairs();
@@ -2321,10 +2738,10 @@ $('solveF').onclick = () => {
 $('pick').onclick = () => setTool(tool === 'align' ? 'orbit' : 'align'); $('clearPairs').onclick = () => { pairs = []; pending = null; drawPairs(); if (tool === 'align') alignPrompt(); }; $('plumb').onchange = buttons;
 $('solve').onclick = () => { const T = solvePairs(pairs, $('plumb').checked); if (tool === 'align') setTool('orbit'); alignMethod = 'pairs'; move(T); drawPairs(); const w = Math.max(...pairs.map(p => p.m.distanceTo(p.s.clone().applyMatrix4(T)))); fit(`Lined up on ${pairs.length} pairs. Worst pair is off by ${ftin(w)}.` + (w > 2 * IN ? ' That is a lot: check the scan units and the picks.' : ' Run Fine fit to tighten it.')); };
 async function heavy(fn) { busy = true; buttons(); try { await fn(); } catch (e) { console.error(e); fit(e.message); } busy = false; buttons(); }
-$('fine').onclick = () => heavy(fineFit); $('runDev').onclick = () => heavy(runDev); $('center').onclick = () => { move(centerT()); drawPairs(); };
-$('undo').onclick = () => { const T = history.pop(); $('undo').disabled = !history.length; if (T) { move(T, false); drawPairs(); fit('Move undone.'); } };
+$('fine').onclick = () => heavy(fineFit); $('runDev').onclick = () => heavy(runDev); $('center').onclick = () => { alignMethod = 'center'; move(centerT()); drawPairs(); };
+$('undo').onclick = () => { const prev = history.pop(); $('undo').disabled = !history.length; if (prev) { const T = prev.T || prev; if (prev.T) { alignMethod = prev.method; alignCommitted = prev.committed; alignUpdatedAt = prev.updatedAt; } move(T, false); drawPairs(); fit('Move undone.'); } };
 $('saveA').onclick = () => save('scan-alignment.json', JSON.stringify({ app: 'ScanFlow', version: VERSION, model: M.name, scan: C.name, scanUnits: $('unitC').value, note: 'matrix is column-major, in meters: steel file coordinates = matrix x scan file coordinates', matrix: worldT().elements }, null, 2), 'application/json');
-for (const [t, a, s] of [['X +', 0, 1], ['Y +', 1, 1], ['Up', 2, 1], ['Turn L', 3, 1], ['X -', 0, -1], ['Y -', 1, -1], ['Down', 2, -1], ['Turn R', 3, -1]]) { const b = el('button', t); b.onclick = () => { const m = new THREE.Matrix4(); if (a < 3) { const v = [0, 0, 0]; v[a] = s * $('step').value * IN; m.makeTranslation(...v); } else { const c = boxC().getCenter(V()), st = +$('step').value, deg = st < 0.2 ? 0.05 : st < 1 ? 0.25 : st < 12 ? 1 : st < 100 ? 15 : 90; m.makeTranslation(c.x, c.y, 0).multiply(new THREE.Matrix4().makeRotationZ(s * deg * Math.PI / 180)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, 0)); fit(`Turned ${deg}°.`); } move(m.multiply(C.T)); drawPairs(); }; $('nudge').append(b); }
+for (const [t, a, s] of [['X +', 0, 1], ['Y +', 1, 1], ['Up', 2, 1], ['Turn L', 3, 1], ['X -', 0, -1], ['Y -', 1, -1], ['Down', 2, -1], ['Turn R', 3, -1]]) { const b = el('button', t); b.onclick = () => { const m = new THREE.Matrix4(); if (a < 3) { const v = [0, 0, 0]; v[a] = s * $('step').value * IN; m.makeTranslation(...v); } else { const c = boxC().getCenter(V()), st = +$('step').value, deg = st < 0.2 ? 0.05 : st < 1 ? 0.25 : st < 12 ? 1 : st < 100 ? 15 : 90; m.makeTranslation(c.x, c.y, 0).multiply(new THREE.Matrix4().makeRotationZ(s * deg * Math.PI / 180)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, 0)); fit(`Turned ${deg}°.`); } alignMethod = 'nudge'; move(m.multiply(C.T)); drawPairs(); }; $('nudge').append(b); }
 function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptMat.uniforms.size.value = ($('psize').value / 7) ** 1.6 * 0.02; ptMat.uniforms.tol.value = $('tol').value * IN; $('devBox').hidden = m !== 3; const o = $('opacity').value / 100; steelMat.opacity = o; steelMat.transparent = o < 1; steelMat.depthWrite = o > 0.6; edgeMat.opacity = Math.max(0.12, 0.55 * o); if (steelMat.vertexColors === $('primer').checked) { steelMat.vertexColors = !$('primer').checked; steelMat.color.set($('primer').checked ? 0x9c3a26 : 0xffffff); steelMat.needsUpdate = true; } if (m === 3) { if (C?.dev) devSummary(); else if (!busy) devText('Compares every scan point with the nearest steel surface.'); } redraw(); }
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
 $('fndStart').onclick = () => { if (tool === 'found') return setTool('orbit'); if (found.picks.length === 6 && !found.preview) return previewFound(); setTool('found'); };
@@ -2340,6 +2757,47 @@ $('autoResolve').onclick = runAutoFound; $('autoClearLocks').onclick = () => { a
 const rotateBy = s => rotateScan(+$('rotAxis').value, s * +$('rotDeg').value);
 $('rotNeg').onclick = () => rotateBy(-1); $('rotPos').onclick = () => rotateBy(1); $('rotDeg').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); rotateBy(1); } };
 $('manApply').onclick = applyManual; $('manRead').onclick = readManual; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); applyManual(); } };
+$('cadUnit').onchange = () => { cadState.unit = $('cadUnit').value; syncCadOffsetInputs(); updateCadPlacementUI(); };
+$('cadPrec').onchange = () => { cadState.precision = $('cadPrec').value === 'full' ? 'full' : +$('cadPrec').value; updateCadPlacementUI(); };
+$('cadCopyX').onclick = () => { const r = cadState.committedReport; if (r) copyText(r.display.x, `Position X (${r.display.unitShort}): ${r.display.x}`); };
+$('cadCopyY').onclick = () => { const r = cadState.committedReport; if (r) copyText(r.display.y, `Position Y (${r.display.unitShort}): ${r.display.y}`); };
+$('cadCopyZ').onclick = () => { const r = cadState.committedReport; if (r) copyText(r.display.z, `Position Z (${r.display.unitShort}): ${r.display.z}`); };
+$('cadCopyRot').onclick = () => { const r = cadState.committedReport; if (r) copyText(r.display.rotationZDeg, `Rotation Z (deg): ${r.display.rotationZDeg}`); };
+$('cadCopyAll').onclick = () => { const r = cadState.committedReport; if (r) copyText(formatCadPlacementCopyText(r), 'full CAD placement summary'); };
+$('cadCopyQuat').onclick = () => { const r = cadState.committedReport; if (r) { const q = r.transform.quaternionXYZW; copyText(`${q.x}, ${q.y}, ${q.z}, ${q.w}`, 'quaternion (x,y,z,w)'); } };
+$('cadCopyMat').onclick = () => { const r = cadState.committedReport; if (r) copyText(r.transform.matrixColumnMajorMeters.join(', '), '4x4 column-major matrix (m)'); };
+$('cadExportCsv').onclick = () => { const r = getCadPlacementReport('committed'); if (r) { save(cadExportSlug() + '.csv', exportCadPlacementCsv(r), 'text/csv;charset=utf-8'); $('cadCopyNote').textContent = `Exported ${cadExportSlug()}.csv (full precision).`; } };
+$('cadExportJson').onclick = () => { const r = getCadPlacementReport('committed'); if (r) { save(cadExportSlug() + '.json', exportCadPlacementJson(r), 'application/json'); $('cadCopyNote').textContent = `Exported ${cadExportSlug()}.json (full precision).`; } };
+$('cadOffApply').onclick = () => {
+  const vals = ['cadOffX', 'cadOffY', 'cadOffZ', 'cadOffRot'].map(id => +$(id).value);
+  if (!vals.every(Number.isFinite)) { $('cadCopyNote').textContent = 'Enter numeric RCP/E57 origin offset values.'; return; }
+  const offM = [vals[0], vals[1], vals[2]].map(v => toMeters(v, cadState.unit));
+  const custom = Math.hypot(...offM) > 1e-12 || Math.abs(vals[3]) > 1e-12;
+  applyCadCorrespondenceOffset(offM, vals[3], custom ? 'offset-unverified' : 'unverified', 'Manual RCP/E57 origin offset');
+  $('cadCopyNote').textContent = custom ? 'Applied RCP/E57 origin correspondence offset (unverified).' : 'Cleared RCP/E57 origin offset.';
+};
+$('cadOffReset').onclick = () => { applyCadCorrespondenceOffset([0, 0, 0], 0, 'unverified', ''); $('cadVerifyResult').hidden = true; $('cadApplySolved').hidden = true; $('cadCopyNote').textContent = 'Reset RCP/E57 origin offset to 0.'; };
+for (const id of ['cadOffX', 'cadOffY', 'cadOffZ', 'cadOffRot']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('cadOffApply').click(); } };
+$('cadVerifyMode').onchange = syncCadUnitLabels;
+$('cadPickPt').onclick = () => setTool(tool === 'cadcheck' ? 'orbit' : 'cadcheck');
+$('cadClearPt').onclick = () => { cadState.checkPointE57Meters = null; cadState.lastVerify = null; $('cadVerifyResult').hidden = true; $('cadApplySolved').hidden = true; wipe(gCad); updateCadPlacementUI(); redraw(); };
+$('cadVerifyRun').onclick = () => runCadKnownPointVerification();
+for (const id of ['cadObsX', 'cadObsY', 'cadObsZ']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runCadKnownPointVerification(); } };
+$('cadApplySolved').onclick = () => {
+  const lv = cadState.lastVerify;
+  if (!lv?.ok) return;
+  if (lv.mode === 'raw-rcp') {
+    applyCadCorrespondenceOffset(lv.originOffsetE57Meters, lv.rotationOffsetDeg || 0, 'offset-unverified', 'Derived from raw RCP check point');
+    $('cadVerifyResult').className = 'warnBox';
+    $('cadVerifyResult').textContent = 'Applied computed RCP/E57 origin offset. Re-enter the updated CAD placement in Advance Steel and verify on a known point.';
+    $('cadApplySolved').hidden = true;
+  } else if (lv.suggestedOriginOffsetE57Meters) {
+    applyCadCorrespondenceOffset(lv.suggestedOriginOffsetE57Meters, cadState.correspondence.rotationOffsetDeg || 0, 'offset-unverified', 'Adjusted from Advance Steel check point');
+    $('cadVerifyResult').className = 'warnBox';
+    $('cadVerifyResult').textContent = 'Applied computed origin offset adjustment. Re-enter the updated X/Y/Z in Advance Steel and verify a second point to confirm.';
+    $('cadApplySolved').hidden = true;
+  }
+};
 $('showAll').onclick = showAll;
 $('showM').onchange = () => { steel.visible = $('showM').checked; redraw(); }; $('showC').onchange = () => { cloud.visible = $('showC').checked; redraw(); }; $('showE').onchange = () => { steel.traverse(o => { if (o.name === 'edges') o.visible = $('showE').checked; }); redraw(); };
 for (const b of document.querySelectorAll('[data-tool]')) b.onclick = () => setTool(b.dataset.tool); for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { if (tool === 'walk') setTool('orbit'); view(b.dataset.view); };
@@ -2371,8 +2829,9 @@ renderChangelog();
 $('ver').textContent = 'v' + VERSION;
 $('ver').onclick = () => $('release').showModal(); $('releaseClose').onclick = () => $('release').close(); $('release').addEventListener('click', e => { if (e.target === $('release')) $('release').close(); });
 updateAnnotationsUI();
+updateCadPlacementUI();
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, detectProvider, resolveShareUrl, probeRemoteFile, downloadCloudFile, createProjectManifest, parseProjectManifest, compareFileIdentity, openCloudDialog, exportProject, openProjectManifest, addAnnotation, get activeProject() { return activeProject; }, get measures() { return measures; }, get annotations() { return annotations; }, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, detectProvider, resolveShareUrl, probeRemoteFile, downloadCloudFile, createProjectManifest, parseProjectManifest, compareFileIdentity, openCloudDialog, exportProject, openProjectManifest, addAnnotation, get activeProject() { return activeProject; }, get measures() { return measures; }, get annotations() { return annotations; }, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, cadState, getCadPlacementReport, updateCadPlacementUI, applyCadCorrespondenceOffset, runCadKnownPointVerification, exportCadPlacementCsv, exportCadPlacementJson, composeCadWorldMatrix, decomposeWorldTransform, localToWorldMatrix, worldToLocalMatrix, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
 sample().catch(e => fail('C', e));
 </script>
 </body>
