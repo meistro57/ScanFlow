@@ -206,7 +206,7 @@ export function createProjectManifest(state, options = {}) {
     app: 'ScanFlow',
     schema: PROJECT_SCHEMA,
     manifestVersion: MANIFEST_VERSION,
-    appVersion: cleanString(state.appVersion, 32) || '1.5.0',
+    appVersion: cleanString(state.appVersion, 32) || '1.6.0',
     createdAt: new Date().toISOString(),
     project: {
       title: cleanString(options.title ?? state.title, 160) || 'ScanFlow Project',
@@ -249,7 +249,23 @@ export function createProjectManifest(state, options = {}) {
       measurements,
       annotations
     },
-    foundationAuto: buildAutoFoundationSummary(state.foundationAuto)
+    foundationAuto: buildAutoFoundationSummary(state.foundationAuto),
+    ...(state.cadPlacement ? {
+      cadPlacement: {
+        displayUnit: VALID_UNITS.has(state.cadPlacement.displayUnit) ? state.cadPlacement.displayUnit : 'ft',
+        precision: state.cadPlacement.precision === 'full' ? 'full' : (Number.isInteger(state.cadPlacement.precision) ? Math.max(0, Math.min(12, state.cadPlacement.precision)) : 4),
+        correspondence: state.cadPlacement.correspondence && typeof state.cadPlacement.correspondence === 'object' ? {
+          status: cleanString(state.cadPlacement.correspondence.status, 32) || 'unverified',
+          originOffsetE57Meters: isFiniteTuple(state.cadPlacement.correspondence.originOffsetE57Meters, 3)
+            ? state.cadPlacement.correspondence.originOffsetE57Meters.slice()
+            : [0, 0, 0],
+          rotationOffsetDeg: Number.isFinite(state.cadPlacement.correspondence.rotationOffsetDeg)
+            ? state.cadPlacement.correspondence.rotationOffsetDeg
+            : 0,
+          note: cleanString(state.cadPlacement.correspondence.note, 300) || ''
+        } : null
+      }
+    } : {})
   };
 
   return { manifest, warnings };

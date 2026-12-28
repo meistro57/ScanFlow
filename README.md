@@ -2,7 +2,7 @@
 
 **Compare structural steel with a laser scan in your browser.** Walk through the model and point cloud together, cut a section through a connection, and see where the scanned surfaces differ from the design.
 
-[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [Open from Cloud](#open-from-cloud) · [Portable projects](#portable-projects) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [GitHub Pages](#publish-with-github-pages)
+[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [Open from Cloud](#open-from-cloud) · [Portable projects](#portable-projects) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [CAD placement](#cad-placement--advance-steel) · [GitHub Pages](#publish-with-github-pages)
 
 ## Try the sample
 
@@ -113,6 +113,17 @@ For a manual turn, use **Rotate scan** in **Line up**: enter an angle in degrees
 
 Use **Manual alignment** in **Line up** when you have exact placement values from the model, such as the point-cloud insertion point and rotation shown in CAD properties. Enter **X**, **Y** and **Z** in decimal feet for where the scan file's `0,0,0` origin belongs in model coordinates, plus rotation about vertical in degrees, then click **Apply placement**. **Read current** fills the fields from the current placement so you can inspect or adjust it. Applied placements behave like other moves and can be reversed with **Undo move** or saved with **Save alignment**.
 
+### CAD Placement / Advance Steel
+
+After aligning a scan in ScanFlow (by manual placement, faces, pairs, fine fit, rotation, guided or automatic foundation alignment, or a loaded alignment/project), expand **CAD Placement / Advance Steel** to read and export the exact absolute placement for Advance Steel's Properties palette:
+
+- **Continuous committed readout:** displays absolute **Position X, Y, Z** (for the original scan file's `0,0,0` insertion origin, not the viewer's recentering pivot or cloud centroid) and **Rotation Z** (CCW positive about CAD `+Z`, with its `0–360°` equivalent). Uncommitted previews (auto-align, guided foundation, or rotate drag) are shown in a separate preview banner so uncommitted numbers are never mixed with accepted values.
+- **Units, precision & export:** defaults to **Decimal feet (`ft`)** with **Decimal inches (`in`)** and **Millimetres (`mm`)** options and configurable display precision without rounding the stored transform. Use individual **Copy** buttons to paste straight into Advance Steel Properties, **Copy all** for a formatted summary, or export full-precision **CSV** and **JSON** (`scanflow.cad-placement.v1`).
+- **Pitch / roll warning:** detects and flags any non-zero pitch or roll instead of silently flattening a tilted scan, reporting the worst-case flattening error across the scan extent and exposing the full 3D rigid 4×4 matrix and quaternion.
+- **RCP/RCS origin correspondence & verification:** because ReCap exports (`RCP`/`RCS` ↔ `E57`) do not always preserve the same origin or units, correspondence is clearly labeled **Unverified** until checked. Use **RCP/RCS origin correspondence & check** to enter an explicit origin offset or verify against a known physical point picked on the scan.
+
+See [docs/cad-placement-advance-steel.md](docs/cad-placement-advance-steel.md) for coordinate-frame conventions, transform equations, correspondence math and current limitations. **Field validation note:** round-trip math and exports have been verified on deterministic synthetic and independent-point test suites; verify on live owner-provided Advance Steel / ReCap files with known physical check points before relying on real-world placement compatibility.
+
 ## Read the distance check
 
 Use **Distance from steel** and **Check distances** after alignment. The percentage shows how many sampled points **within 6 inches of steel** fall inside your tolerance. Points farther away are excluded. A high percentage can still hide a missing member or an area with sparse scan coverage.
@@ -137,15 +148,18 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 | [cloud-import.mjs](cloud-import.mjs) | Extensible cloud provider adapters, streaming downloader, OPFS buffering, content validation and file fingerprinting |
 | [cloud-connector.mjs](cloud-connector.mjs) | Optional loopback-only, SSRF-hardened local connector for CORS-restricted cloud hosts |
 | [project-manifest.mjs](project-manifest.mjs) | Versioned `.scanflow.json` portable project serializer, privacy sanitizer and file-change detector |
+| [cad-placement.mjs](cad-placement.mjs) | Canonical Advance Steel / CAD placement transform math, tilt diagnostics, RCP/E57 correspondence and CSV/JSON export |
 | [foundation-auto.mjs](foundation-auto.mjs) | Automatic concrete isolation, feature extraction and rigid foundation registration |
 | [foundation-auto-worker.mjs](foundation-auto-worker.mjs) | Background ES module Web Worker for automatic foundation registration |
 | [foundation-solver.mjs](foundation-solver.mjs) | Deterministic plane fitting and six-click foundation registration |
 | [assets/scanflow.svg](assets/scanflow.svg) | ScanFlow wordmark and logo |
 | [docs/cloud-import-and-projects.md](docs/cloud-import-and-projects.md) | Cloud provider research, connector security model, portable project format and large-file architecture |
 | [docs/auto-foundation-alignment.md](docs/auto-foundation-alignment.md) | Automatic foundation recognition algorithms, benchmarks, limitations and roadmap hooks |
+| [docs/cad-placement-advance-steel.md](docs/cad-placement-advance-steel.md) | Coordinate-frame conventions, Advance Steel CAD placement math, RCP/E57 correspondence and limitations |
 | [tests/cloud-import.test.mjs](tests/cloud-import.test.mjs) | Node tests for cloud providers, header validation, streaming, cancellation, Range resume and memory |
 | [tests/cloud-connector.test.mjs](tests/cloud-connector.test.mjs) | Node tests for connector SSRF/redirect/origin/size protections and Range streaming |
 | [tests/project-manifest.test.mjs](tests/project-manifest.test.mjs) | Node tests for portable project manifests, privacy scrubbing and file-change detection |
+| [tests/cad-placement.test.mjs](tests/cad-placement.test.mjs) | Node tests for CAD placement round-trips, independent points, large survey offsets, RCP/E57 offsets, tilt and exports |
 | [tests/foundation.test.mjs](tests/foundation.test.mjs) | Node tests for plane fits, rigid transforms, units and undo/reset |
 | [tests/auto-foundation.test.mjs](tests/auto-foundation.test.mjs) | Node tests and benchmarks for automatic foundation registration |
 | [tests/synthetic-foundations.mjs](tests/synthetic-foundations.mjs) | Synthetic concrete foundation and laser-scan dataset generator |
@@ -155,7 +169,7 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 Run all deterministic Node tests (Node 20 or newer):
 
 ```bash
-node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs tests/cloud-import.test.mjs tests/cloud-connector.test.mjs tests/project-manifest.test.mjs
+node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs tests/cloud-import.test.mjs tests/cloud-connector.test.mjs tests/project-manifest.test.mjs tests/cad-placement.test.mjs
 ```
 
 
