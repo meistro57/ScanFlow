@@ -6,7 +6,11 @@ ScanFlow is a static, single-page, browser-only 3D viewer that overlays a struct
 
 - `index.html` — the application: page markup/controls, CSS, an inline web-worker script, and the inline ES module for the viewer. Edit this directly for UI/viewer changes.
 - `foundation-solver.mjs` — pure ES module for deterministic robust plane fitting and six-click X/Y/Z foundation registration; imported by `index.html` and tested directly with Node.
+- `foundation-auto.mjs` — pure ES module for automatic concrete IFC isolation, deterministic voxelization, planar patch and structural feature extraction, 4-PlCS/corner candidate generation, defect-preserving Tukey-biweight control refinement, deviation reporting and symmetry/ambiguity detection.
+- `foundation-auto-worker.mjs` — thin ES module Web Worker wrapping `foundation-auto.mjs` for non-blocking execution and instant cancellation.
 - `tests/foundation.test.mjs` — `node:test` suite for plane fits, known rigid transforms, units, sign/non-orthogonal cases and pick undo/reset.
+- `tests/auto-foundation.test.mjs` & `tests/synthetic-foundations.mjs` — `node:test` suite and synthetic foundation dataset generator covering arbitrary poses, intentional defects, partial scans, uneven density, noise/clutter, symmetry, stepped elevations, non-orthogonal walls, units, State Plane offsets, tilt, reference locking and benchmarks.
+- `docs/auto-foundation-alignment.md` — technical notes, benchmarks, honest limitations and Phase 5 architecture hooks.
 - `assets/scanflow.svg` — approved ScanFlow icon and wordmark used in the header and README.
 - `ifc-engine.js`, `laz-engine.js` — generated, base64-encoded WebAssembly for web-ifc 0.0.81 and laz-perf 0.0.7. They set `window.ENGINES.ifc` / `window.ENGINES.laz`. **Do not edit or regenerate**; they are loaded at runtime by relative `<script>` URL and must stay next to `index.html`.
 - `serve.sh` — local development server.
@@ -18,7 +22,7 @@ No `package.json`, build step, bundler, linter, CI or formatter exists. Do not i
 
 - Run locally: `bash serve.sh` (defaults to port 8090, auto-increments if busy, binds `127.0.0.1`, opens Windows `explorer.exe` if present). Optional port: `bash serve.sh 9000`. Stop with Ctrl+C.
 - Deploy: GitHub Pages serves the repo root from `main`; `index.html`, `ifc-engine.js` and `laz-engine.js` must remain together at the root.
-- Foundation solver tests: `node --test tests/foundation.test.mjs` (no dependencies).
+- Foundation solver tests: `node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs` (no dependencies).
 - Viewer changes: verify by serving the page in a browser (the app exposes a `window.scanflow` inspection API for console automation; see below). Runtime requires internet access for CDN dependencies even when served locally.
 
 ## Runtime dependencies (network)
