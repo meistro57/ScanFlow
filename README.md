@@ -57,7 +57,23 @@ If flat faces are hard to identify, start with **Pick matching points**. Spread 
 
 ### Concrete foundation alignment
 
-Use **Foundation alignment** to register an as-built concrete foundation from two wall faces and an elevation point. Pick the scan first, then the matching model face, for each axis in order:
+#### Automatic foundation alignment
+
+Use **Auto-align Foundation** inside **Foundation alignment** to register an as-built concrete foundation scan against concrete geometry in the loaded model without manual picks:
+
+1. Open the model and scan and confirm **File units**.
+2. Expand **Foundation alignment** and optionally inspect **Concrete isolation & options** to verify or override which model classes are treated as concrete (structural steel beams, plates, fasteners and steel columns are excluded automatically).
+3. Click **Auto-align Foundation**. Processing runs in a background Web Worker with live progress and a **Cancel** button.
+4. Review the previewed alignment, matched green/blue/red planes, gold corners, confidence badge, placement in decimal feet, rotation in degrees, control RMS, coverage, and any warnings.
+5. Cycle ranked candidates if alternatives exist (for example, on a symmetric foundation), lock a known reference wall under **Matched surfaces & locks** to break symmetry and re-solve, or click **Accept alignment** to commit (**Cancel preview** restores the scan; **Undo move** reverses accepted moves; **Save alignment** exports `scan-alignment.json`).
+
+The solver keeps scale fixed (rigid transform only), defaults to level (yaw + X/Y/Z) unless reliable pitch/roll evidence is enabled and verified, and holds shifted or out-of-square surfaces out of control refinement so real construction defects remain visible. See [docs/auto-foundation-alignment.md](docs/auto-foundation-alignment.md) for algorithm details, synthetic benchmarks, limitations and future architecture notes.
+
+**Field validation note.** Automatic registration has been validated on synthetic foundation fixtures (arbitrary transforms, defects, partial scans, clutter, symmetry, stepped levels, units and large State Plane offsets) and has not yet been field-validated on real owner-provided E57/IFC project pairs. Always inspect the preview and verify critical dimensions against independent field checks.
+
+#### Guided six-click fallback
+
+Use the six-click **Start foundation picks** workflow below **Auto-align Foundation** whenever you want explicit operator-chosen references (two wall faces and an elevation point). Pick the scan first, then the matching model face, for each axis in order:
 
 1. **X scan** and **X model** — a vertical concrete wall face on each, usually facing the same way.
 2. **Y scan** and **Y model** — a second wall facing a different way, roughly at right angles to X.
@@ -96,16 +112,21 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 | File | Purpose |
 | --- | --- |
 | [index.html](index.html) | Viewer, controls and file-reading worker |
+| [foundation-auto.mjs](foundation-auto.mjs) | Automatic concrete isolation, feature extraction and rigid foundation registration |
+| [foundation-auto-worker.mjs](foundation-auto-worker.mjs) | Background ES module Web Worker for automatic foundation registration |
 | [foundation-solver.mjs](foundation-solver.mjs) | Deterministic plane fitting and six-click foundation registration |
 | [assets/scanflow.svg](assets/scanflow.svg) | ScanFlow wordmark and logo |
+| [docs/auto-foundation-alignment.md](docs/auto-foundation-alignment.md) | Automatic foundation recognition algorithms, benchmarks, limitations and roadmap hooks |
 | [tests/foundation.test.mjs](tests/foundation.test.mjs) | Node tests for plane fits, rigid transforms, units and undo/reset |
+| [tests/auto-foundation.test.mjs](tests/auto-foundation.test.mjs) | Node tests and benchmarks for automatic foundation registration |
+| [tests/synthetic-foundations.mjs](tests/synthetic-foundations.mjs) | Synthetic concrete foundation and laser-scan dataset generator |
 | `ifc-engine.js` and `laz-engine.js` | Base64-encoded WebAssembly for web-ifc 0.0.81 and laz-perf 0.0.7 |
 | [serve.sh](serve.sh) | Local Python server bound to the loopback interface |
 
-Run the deterministic foundation solver tests with Node 20 or newer:
+Run the deterministic foundation solver and auto-registration tests with Node 20 or newer:
 
 ```bash
-node --test tests/foundation.test.mjs
+node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs
 ```
 
 

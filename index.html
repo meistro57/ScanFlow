@@ -54,6 +54,16 @@ input[type=number]{min-height:40px;border:1px solid var(--line);background:var(-
 .picks{margin:0;padding-inline-start:22px;font-size:14px}
 .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:6px;background:var(--c);vertical-align:-1px}
 dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:4px 12px;font-size:14px}dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+.subhead{font:600 15px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;text-transform:uppercase;letter-spacing:.03em;color:var(--soft);margin:4px 0 0;padding-top:8px;border-top:1px solid var(--line)}
+.badge{display:inline-flex;align-items:center;gap:6px;font:600 13px/1.2 "Barlow Semi Condensed",Barlow,sans-serif;padding:4px 9px;border-radius:999px;border:1px solid var(--line)}
+.badge.high{background:#2fb58a22;border-color:#2fb58a;color:light-dark(#126c50,#5ce0b5)}
+.badge.medium{background:#f5cf3d22;border-color:#d4a718;color:light-dark(#7a5c00,#f5cf3d)}
+.badge.low{background:#ef4a3522;border-color:#ef4a35;color:light-dark(#a52212,#ff8778)}
+.warnBox{margin:0;padding:8px 10px;border-left:3px solid #d4a718;background:light-dark(#fef7dc,#2c2718);border-radius:3px;font-size:13px;color:var(--ink);display:grid;gap:4px}
+.warnBox.low{border-color:#ef4a35;background:light-dark(#fdecea,#2e1c1a)}
+.concList{display:grid;gap:4px;font-size:13px;max-height:140px;overflow:auto;padding:4px 0}.concList label{display:flex;gap:8px;align-items:center;min-height:24px}.concList span{flex:1}.concList i{font-style:normal;color:var(--soft)}
+.surfList{display:grid;gap:6px;max-height:210px;overflow:auto;font-size:13px}.surfItem{display:flex;gap:6px;align-items:center;padding:5px 7px;border:1px solid var(--line);border-radius:4px;background:var(--field)}.surfItem .meta{flex:1;min-width:0;line-height:1.25}.surfItem b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.surfItem small{color:var(--soft)}.surfItem button{min-height:28px;padding:0 8px;font-size:12px;flex:none}
+.pill{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:600;text-transform:uppercase}.pill.control{background:#2fb58a33;color:light-dark(#126c50,#5ce0b5)}.pill.locked{background:#ffd23f33;color:light-dark(#7a5c00,#ffd23f)}.pill.check{background:#7cc4ff33;color:light-dark(#1769aa,#7cc4ff)}.pill.discrepant{background:#ef4a3533;color:light-dark(#a52212,#ff8778)}
 </style>
 <div id="panel">
   <claude-header><h1 class="brand"><img src="assets/scanflow.svg" alt="ScanFlow"></h1><button type="button" class="ver" id="ver" aria-label="Version and changelog" title="Show release history"></button><a class="iss" href="https://github.com/meistro57/ScanFlow/issues" target="_blank" rel="noopener noreferrer">Issues</a></claude-header>
@@ -105,7 +115,32 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
   </div></details>
 
   <details id="dFound"><summary>Foundation alignment</summary><div class="body">
-    <p class="note">Line up the concrete foundation on two wall faces and an elevation point. Pick the scan first, then the matching model face, for X, Y and Z.</p>
+    <p class="note"><b>Automatic recognition:</b> isolates concrete geometry from the model, detects walls, corners, steps and piers in the scan, and ranks rigid alignments while preserving construction deviations.</p>
+    <div class="row"><button id="autoRun" class="go" disabled>Auto-align Foundation</button><button id="autoCancelRun" hidden>Cancel</button></div>
+    <progress id="autoProg" max="1" value="0" hidden></progress>
+    <p class="note" id="autoStatus" role="status">Open a model and a scan to run automatic foundation alignment.</p>
+    <details id="autoConcDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0">Concrete isolation &amp; options</summary><div class="body" style="padding-bottom:6px">
+      <div class="concList" id="autoConcList"><p class="note">Load a model to inspect concrete types.</p></div>
+      <div class="row"><button id="autoConcReset" style="min-height:32px;font-size:13px">Auto-detect concrete</button></div>
+      <div class="row"><label><input type="checkbox" id="autoTilt">Solve pitch and roll only if planes are reliable</label></div>
+      <div class="row"><label><input type="checkbox" id="autoShowMatch" checked>Highlight matched planes &amp; corners</label></div>
+      <div class="row"><label><input type="checkbox" id="autoShowAll">Show all detected scan planes</label></div>
+    </div></details>
+    <div id="autoResults" hidden class="body" style="padding:0">
+      <div class="row" style="justify-content:space-between"><span class="badge" id="autoBadge"></span><span class="note" id="autoElapsed"></span></div>
+      <div class="row" id="autoCandRow"><button id="autoPrev" style="flex:0 0 38px;padding:0" aria-label="Previous candidate">‹</button><select id="autoCandSel" aria-label="Ranked alignment candidates"></select><button id="autoNext" style="flex:0 0 38px;padding:0" aria-label="Next candidate">›</button></div>
+      <div class="warnBox" id="autoWarn" hidden></div>
+      <dl id="autoMetrics"></dl>
+      <div class="row"><button id="autoAccept" class="go">Accept alignment</button><button id="autoCancel">Cancel preview</button><button id="autoClear" hidden>Clear overlay</button></div>
+      <details id="autoSurfDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0" id="autoSurfSum">Matched surfaces &amp; locks</summary><div class="body" style="padding-bottom:6px">
+        <p class="note">Lock a known wall pair to break symmetry or force a primary control reference, then re-solve. Red items show deviations held out of control refinement.</p>
+        <div class="row" id="autoLockRow" hidden><button id="autoResolve" class="go" style="min-height:34px">Re-solve with locked refs</button><button id="autoClearLocks" style="min-height:34px">Clear locks</button></div>
+        <div class="surfList" id="autoSurfList"></div>
+      </div></details>
+    </div>
+
+    <p class="subhead">Guided six-click fallback</p>
+    <p class="note">Or line up the concrete foundation manually on two wall faces and an elevation point. Pick the scan first, then the matching model face, for X, Y and Z.</p>
     <p class="note" id="fndStep" role="status">Open a model and a scan, then start foundation picks.</p>
     <ol id="fndList" class="picks"></ol>
     <div class="row"><button id="fndStart" class="go" disabled>Start foundation picks</button><button id="fndBack" disabled>Back</button><button id="fndReset" disabled>Reset</button></div>
@@ -494,6 +529,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { fitPlane, solveFoundation, addPick, dropPick, truncatePicks, clearPicks } from './foundation-solver.mjs';
+import { classifyConcreteElements, autoAlignFoundation } from './foundation-auto.mjs';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), IN = 0.0254;
@@ -546,9 +582,14 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CHANGELOG = [{
-  version: VERSION, date: '2026-12-22', changes: [
+  version: VERSION, date: '2026-12-28', changes: [
+    'Added Auto-align Foundation for automatic concrete foundation recognition and rigid registration from point clouds to IFC concrete geometry.',
+    'Added concrete IFC isolation with manual class overrides, background worker processing with progress and cancellation, detected plane and corner highlighting, ranked candidates with symmetry/ambiguity detection, deviation reporting, and manual reference locking.'
+  ]
+}, {
+  version: '1.3.0', date: '2026-12-22', changes: [
     'Added manual point-cloud placement from model coordinates in decimal feet (X, Y, Z insertion) and rotation about vertical, with Read current to fill the fields from the current placement.'
   ]
 }, {
@@ -569,6 +610,7 @@ const CHANGELOG = [{
 }];
 let M = null, C = null, tool = 'orbit', pairs = [], pending = null, faces = [], history = [], measures = [], mStart = null, busy = false, dirty = true;
 const found = { picks: [], preview: null, result: null, baseT: null, accepted: false, msg: null };
+const autoFound = { running: false, worker: null, result: null, selected: 0, preview: null, baseT: null, lockedPairs: [], typeOverrides: null, runId: 0 };
 const redraw = () => { dirty = true; };
 const hidden = new Set(), touched = new Set();
 const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
@@ -680,9 +722,9 @@ function applyHidden(m) {
 function hideElement(hit) {
   const id = elementAt(hit.object, hit.face.a)[0]; if (hidden.has(id)) return;
   hidden.add(id); touched.add(hit.object); if (chosen?.id === id) select(null);
-  applyHidden(hit.object); clearDev(); hideUI(); tip(`Hidden. ${hidden.size} hidden. Press Esc to leave hide mode or use Show all.`); redraw();
+  applyHidden(hit.object); clearDev(); hideUI(); updateConcreteUI(); tip(`Hidden. ${hidden.size} hidden. Press Esc to leave hide mode or use Show all.`); redraw();
 }
-function showAll() { if (!hidden.size) return; hidden.clear(); for (const m of touched) applyHidden(m); touched.clear(); clearDev(); hideUI(); tip(TIPS[tool]); redraw(); }
+function showAll() { if (!hidden.size) return; hidden.clear(); for (const m of touched) applyHidden(m); touched.clear(); clearDev(); hideUI(); updateConcreteUI(); tip(TIPS[tool]); redraw(); }
 function elementAt(mesh, vertex) { const r = mesh.userData.ranges; let a = 0, b = r.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r[m][1] <= vertex) a = m; else b = m - 1; } return [r[a][0], r[a][1], a + 1 < r.length ? r[a + 1][1] : Infinity]; }
 let chosen = null;
 function select(hit) {
@@ -716,7 +758,7 @@ function cloudInfo() {
 }
 // C.T places the scan (in meters from its own origin) into the steel's space.
 function applyT() {
-  const k = unit($('unitC').value), T = found.preview?.T || C.T;
+  const k = unit($('unitC').value), T = autoFound.preview?.T || found.preview?.T || C.T;
   cloud.matrix.copy(T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
   const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); sectionUI(); redraw();
 }
@@ -726,8 +768,9 @@ function fromWorld(e) { const k = unit($('unitC').value); return new THREE.Matri
 function remember() { try { const k = key(); if (k && !C.sample) localStorage.setItem(k, JSON.stringify({ unit: $('unitC').value, m: worldT().elements })); } catch {} }
 function move(T, keep = true) {
   found.preview = null; found.result = null;
+  autoFound.preview = null;
   if (keep) { history.push(C.T.clone()); $('undo').disabled = false; }
-  C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI();
+  C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI(); drawAutoFound(); updateAutoUI();
 }
 function centerT() { const k = unit($('unitC').value), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, C.lo[2]).multiplyScalar(k), m = M.box.getCenter(V()); return new THREE.Matrix4().makeTranslation(m.x - c.x, m.y - c.y, M.box.min.z - c.z); }
 function place() {
@@ -743,8 +786,8 @@ function place() {
   else { C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); updateFoundUI(); if (M && C) readManual(); view('iso'); redraw(); }
-function buttons() { const both = !!(M && C) && !busy; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; $('clearM').disabled = !M; $('clearC').disabled = !C; }
+function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
 /* ---------- Picking ---------- */
@@ -786,7 +829,7 @@ function dot(p, color, group) { const g = new THREE.BufferGeometry().setFromPoin
 function line(a, b, color, group) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color, depthTest: false })); l.renderOrder = 8; group.add(l); }
 function tag(p, text, group) { const b = el('b', text); $('tags').append(b); tags.push({ p, b, group }); }
 function placeTags() { for (const t of tags) { const q = t.p.clone().project(cam), on = q.z < 1 && q.z > -1; t.b.hidden = !on; if (on) t.b.style.transform = `translate(${(q.x + 1) / 2 * stage.clientWidth + 10}px,${(1 - q.y) / 2 * stage.clientHeight - 30}px)`; } }
-const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gFound = new THREE.Group(); marks.add(gPairs, gMeas, gFound);
+const gPairs = new THREE.Group(), gMeas = new THREE.Group(), gFound = new THREE.Group(), gAutoFound = new THREE.Group(); marks.add(gPairs, gMeas, gFound, gAutoFound);
 function wipe(g) { g.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); for (let k = tags.length - 1; k >= 0; k--) if (tags[k].group === g) { tags[k].b.remove(); tags.splice(k, 1); } }
 
 /* ---------- Line up from matching points ---------- */
@@ -974,6 +1017,7 @@ function foundClearPreview() {
 function resetFoundation() {
   foundClearPreview(); found.picks = clearPicks(); found.result = null; found.baseT = null; found.accepted = false; found.msg = null;
   wipe(gFound); updateFoundUI();
+  clearAutoFound(true);
 }
 function foundPrompt() {
   foundVisibility();
@@ -982,6 +1026,7 @@ function foundPrompt() {
 }
 function previewFound() {
   if (found.picks.length < 6 || !M || !C) return;
+  autoFoundClearPreview();
   const base = C.T.clone();
   if (found.preview) { found.preview = null; found.result = null; applyT(); }
   const [xs, xm, ys, ym, zs, zm] = found.picks;
@@ -1069,6 +1114,310 @@ function foundClick() {
   }
   if (found.picks.length === 6) previewFound();
   else { drawFound(); foundPrompt(); }
+}
+
+/* ---------- Automatic concrete foundation recognition & registration ---------- */
+const AUTO_STATUS_COLORS = { locked: 0xffd23f, control: 0x2fb58a, check: 0x7cc4ff, discrepant: 0xef4a35 };
+function modelClassesForAuto() {
+  if (!M) return [];
+  return M.classes.map(m => ({
+    name: m.userData.name,
+    pos: m.geometry.attributes.position.array,
+    idx: m.geometry.index ? m.geometry.index.array : m.userData.idx,
+    ranges: m.userData.ranges,
+    visible: m.visible
+  }));
+}
+function updateConcreteUI() {
+  const box = $('autoConcList');
+  if (!M) { autoFound.typeOverrides = null; box.replaceChildren(el('p', 'Load a model to inspect concrete types.', { className: 'note' })); return; }
+  const opts = autoFound.typeOverrides ? { includeTypes: [...autoFound.typeOverrides], hiddenIds: [...hidden], onlyVisible: true } : { hiddenIds: [...hidden], onlyVisible: true };
+  const iso = classifyConcreteElements(modelClassesForAuto(), M.elems || {}, opts);
+  box.replaceChildren();
+  if (!iso.summary.length) { box.append(el('p', 'No visible model classes.', { className: 'note' })); return; }
+  for (const row of iso.summary) {
+    const l = el('label'), cb = el('input', '', { type: 'checkbox', checked: row.included });
+    cb.onchange = () => {
+      if (!autoFound.typeOverrides) autoFound.typeOverrides = new Set(iso.summary.filter(r => r.included).map(r => r.name));
+      if (cb.checked) autoFound.typeOverrides.add(row.name); else autoFound.typeOverrides.delete(row.name);
+      updateConcreteUI();
+    };
+    const nice = row.name.replace(/^IFC/i, '').replace(/STANDARDCASE$/i, '').replace(/^(.)(.*)$/, (_, a, b) => a + b.toLowerCase());
+    const countTxt = row.autoConcreteElements && row.autoConcreteElements !== row.totalElements ? `${row.autoConcreteElements}/${row.totalElements} concrete` : `${row.totalElements}`;
+    l.append(cb, el('span', nice), el('i', countTxt));
+    box.append(l);
+  }
+}
+function autoStatus(f, msg, bad) {
+  const p = $('autoProg'); p.hidden = f == null; if (f != null) p.value = f;
+  const s = $('autoStatus'); s.classList.toggle('err', !!bad); if (msg != null) s.textContent = msg;
+}
+function stopAutoWorker() {
+  autoFound.runId++;
+  if (autoFound.worker) { autoFound.worker.terminate(); autoFound.worker = null; }
+  if (autoFound.running) { autoFound.running = false; autoStatus(null, 'Automatic foundation alignment canceled.'); buttons(); }
+}
+function autoFoundClearPreview() {
+  if (!autoFound.preview) return;
+  autoFound.preview = null;
+  if (C) applyT();
+  drawAutoFound();
+  updateAutoUI();
+}
+function clearAutoFound(resetLocks = false) {
+  stopAutoWorker();
+  autoFound.preview = null; autoFound.result = null; autoFound.baseT = null; autoFound.selected = 0;
+  if (resetLocks) { autoFound.lockedPairs = []; autoFound.typeOverrides = null; }
+  wipe(gAutoFound);
+  if (C) applyT();
+  updateConcreteUI();
+  updateAutoUI();
+}
+function addAutoQuad(center, u, v, minU, maxU, minV, maxV, color, opacity, group, outline = true) {
+  const c0 = center.clone().addScaledVector(u, minU).addScaledVector(v, minV);
+  const c1 = center.clone().addScaledVector(u, maxU).addScaledVector(v, minV);
+  const c2 = center.clone().addScaledVector(u, maxU).addScaledVector(v, maxV);
+  const c3 = center.clone().addScaledVector(u, minU).addScaledVector(v, maxV);
+  const g = new THREE.BufferGeometry().setFromPoints([c0, c1, c2, c3]); g.setIndex([0, 1, 2, 0, 2, 3]);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthTest: false }));
+  m.renderOrder = 6; m.raycast = () => {}; group.add(m);
+  if (outline) {
+    const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([c0, c1, c2, c3]), new THREE.LineBasicMaterial({ color, transparent: true, opacity: Math.min(1, opacity + 0.45), depthTest: false }));
+    l.renderOrder = 8; group.add(l);
+  }
+}
+function addAutoPatchViz(p, T, color, opacity, group) {
+  const c = T ? V(...p.centroid).applyMatrix4(T) : V(...p.centroid);
+  const u = T ? V(...p.u).transformDirection(T).normalize() : V(...p.u);
+  const v = T ? V(...p.v).transformDirection(T).normalize() : V(...p.v);
+  if (p.occRects?.length) {
+    for (const [u0, u1, v0, v1] of p.occRects) addAutoQuad(c, u, v, u0, u1, v0, v1, color, opacity, group, false);
+  } else addAutoQuad(c, u, v, p.minU, p.maxU, p.minV, p.maxV, color, opacity, group, true);
+  return c;
+}
+function drawAutoFound() {
+  wipe(gAutoFound);
+  const res = autoFound.result;
+  if (!res?.ok || !C || !M) { redraw(); return; }
+  const cand = res.candidates[autoFound.selected];
+  if (!cand) { redraw(); return; }
+  const showMatch = $('autoShowMatch').checked, showAll = $('autoShowAll').checked;
+  if (!showMatch && !showAll) { redraw(); return; }
+  const T = autoFound.preview?.T || C.T;
+  const scanPatchMap = new Map(res.scanFeatures.patches.map(p => [p.id, p]));
+  const modelPatchMap = new Map(res.modelFeatures.patches.map(p => [p.id, p]));
+  const matchedScanIds = new Set();
+
+  if (showMatch) {
+    for (const s of cand.surfaces) {
+      matchedScanIds.add(s.scanPatchId);
+      const sp = scanPatchMap.get(s.scanPatchId), mp = modelPatchMap.get(s.modelPatchId);
+      const col = AUTO_STATUS_COLORS[s.status] || 0x7cc4ff;
+      if (sp) {
+        const c = addAutoPatchViz(sp, T, col, s.status === 'discrepant' ? 0.34 : 0.20, gAutoFound);
+        const n = V(...sp.n).transformDirection(T).normalize();
+        line(c, c.clone().addScaledVector(n, Math.max(0.2, Math.min(0.55, sp.height * 0.4))), col, gAutoFound);
+        if (s.status === 'discrepant' || s.status === 'locked') {
+          const sign = s.signedOffsetIn >= 0 ? '+' : '';
+          tag(c, `${s.status === 'locked' ? 'LOCK ' : ''}${s.modelLabel}: ${sign}${s.signedOffsetIn.toFixed(2)}"`, gAutoFound);
+        }
+      }
+      if (mp && (s.status === 'locked' || s.status === 'discrepant')) addAutoPatchViz(mp, null, 0xffffff, 0.08, gAutoFound);
+    }
+    for (const cr of cand.matchedCorners.slice(0, 24)) {
+      const sp = V(...cr.scanPoint), mp = V(...cr.modelPoint);
+      dot(mp, 0xffd23f, gAutoFound);
+      line(V(mp.x, mp.y, mp.z - 0.35), V(mp.x, mp.y, mp.z + 0.35), 0xffd23f, gAutoFound);
+      if (sp.distanceTo(mp) > 0.01) line(sp, mp, 0x7cc4ff, gAutoFound);
+    }
+  }
+  if (showAll) {
+    for (const sp of res.scanFeatures.patches) {
+      if (showMatch && matchedScanIds.has(sp.id)) continue;
+      addAutoPatchViz(sp, T, 0x9aa8ad, 0.14, gAutoFound);
+    }
+  }
+  redraw();
+}
+function isLockedPair(scanId, modelId) { return autoFound.lockedPairs.some(p => p.scanPatchId === scanId && p.modelPatchId === modelId); }
+function toggleAutoLock(scanPatchId, modelPatchId) {
+  const idx = autoFound.lockedPairs.findIndex(p => p.scanPatchId === scanPatchId && p.modelPatchId === modelPatchId);
+  if (idx >= 0) autoFound.lockedPairs.splice(idx, 1);
+  else {
+    autoFound.lockedPairs = autoFound.lockedPairs.filter(p => p.scanPatchId !== scanPatchId);
+    autoFound.lockedPairs.push({ scanPatchId, modelPatchId });
+  }
+  updateAutoUI();
+}
+function selectAutoCandidate(idx) {
+  const res = autoFound.result;
+  if (!res?.ok || !res.candidates[idx]) return;
+  autoFound.selected = idx;
+  const cand = res.candidates[idx];
+  foundClearPreview();
+  autoFound.preview = { T: new THREE.Matrix4().fromArray(cand.TLocal), cand };
+  applyT();
+  drawAutoFound();
+  updateAutoUI();
+  tip(`Previewing auto-alignment candidate #${cand.rank} of ${res.candidates.length} (${cand.confidence} confidence). Accept to commit or Cancel to restore.`);
+}
+function updateAutoUI() {
+  const res = autoFound.result;
+  const box = $('autoResults');
+  if (!res?.ok) {
+    box.hidden = true;
+    if (!autoFound.running && (!M || !C)) autoStatus(null, 'Open a model and a scan to run automatic foundation alignment.');
+    buttons();
+    return;
+  }
+  box.hidden = false;
+  const cand = res.candidates[autoFound.selected] || res.candidates[0];
+  const badge = $('autoBadge');
+  badge.className = 'badge ' + cand.confidence;
+  badge.textContent = cand.ambiguous ? 'Ambiguous — review alternatives' : cand.confidence === 'high' ? 'High confidence' : cand.confidence === 'medium' ? 'Medium confidence' : 'Low confidence';
+  $('autoElapsed').textContent = `${(res.elapsedMs / 1000).toFixed(2)}s`;
+
+  const sel = $('autoCandSel'); sel.replaceChildren();
+  res.candidates.forEach((c, i) => {
+    const label = `#${c.rank} · ${c.confidence} · ${Math.round(c.inlierRatio * 100)}% inliers · ${ftin(c.controlRmsM, 64)} RMS · ${c.rotationDeg.yaw.toFixed(1)}°`;
+    sel.append(el('option', label, { value: String(i), selected: i === autoFound.selected }));
+  });
+  $('autoPrev').disabled = autoFound.selected <= 0;
+  $('autoNext').disabled = autoFound.selected >= res.candidates.length - 1;
+
+  const wb = $('autoWarn'); wb.replaceChildren();
+  if (cand.warnings?.length) {
+    wb.hidden = false;
+    wb.className = 'warnBox' + (cand.confidence === 'low' ? ' low' : '');
+    for (const w of cand.warnings) wb.append(el('div', w));
+  } else wb.hidden = true;
+
+  const dl = $('autoMetrics'); dl.replaceChildren();
+  const tf = cand.translationFt, rot = cand.rotationDeg;
+  const rows = [
+    ['Placement (ft)', `X ${tf[0].toFixed(4)}, Y ${tf[1].toFixed(4)}, Z ${tf[2].toFixed(4)}`],
+    ['Rotation', cand.usedTilt ? `Yaw ${rot.yaw.toFixed(2)}°, Pitch ${rot.pitch.toFixed(2)}°, Roll ${rot.roll.toFixed(2)}°` : `Yaw ${rot.yaw.toFixed(2)}° (kept level)`],
+    ['Control RMS', `${ftin(cand.controlRmsM, 64)} (${(cand.controlRmsM * 1000).toFixed(1)} mm) on ${cand.controlCount} surfaces`],
+    ['Coverage', `Scan ${Math.round(cand.scanCoverage * 100)}% · Model ${Math.round(cand.modelCoverage * 100)}% · ${cand.lockedDirections}/3 axes · ${cand.matchedCorners.length} corners`],
+    ['Detected', `${res.scanFeatures.verticalCount} walls, ${res.scanFeatures.elevationLevels.length} levels, ${res.scanFeatures.thicknessCount} thicknesses, ${res.scanFeatures.pierCount} piers`]
+  ];
+  for (const [k, v] of rows) dl.append(el('dt', k), el('dd', v));
+
+  $('autoAccept').hidden = !autoFound.preview;
+  $('autoCancel').hidden = !autoFound.preview;
+  $('autoClear').hidden = !!autoFound.preview;
+  $('autoSurfSum').textContent = `Matched surfaces & locks (${cand.surfaces.length}${cand.discrepantCount ? `, ${cand.discrepantCount} discrepant` : ''})`;
+  $('autoLockRow').hidden = !autoFound.lockedPairs.length;
+
+  const sl = $('autoSurfList'); sl.replaceChildren();
+  const sortedSurfs = cand.surfaces.slice().sort((a, b) => {
+    const rank = { locked: 0, discrepant: 1, control: 2, check: 3 };
+    return (rank[a.status] - rank[b.status]) || (b.absOffsetM - a.absOffsetM);
+  });
+  for (const s of sortedSurfs) {
+    const item = el('div', '', { className: 'surfItem' });
+    const meta = el('div', '', { className: 'meta' });
+    const sign = s.signedOffsetIn >= 0 ? '+' : '';
+    const title = el('b', s.modelLabel);
+    const pill = el('span', s.status === 'discrepant' ? 'deviation' : s.status, { className: 'pill ' + s.status });
+    const sub = el('small', ` ${sign}${s.signedOffsetIn.toFixed(2)}" · ${s.angleDeg.toFixed(2)}° · ${Math.round(s.overlapRatio * 100)}% ovl`);
+    meta.append(title, pill, sub);
+    const locked = isLockedPair(s.scanPatchId, s.modelPatchId);
+    const btn = el('button', locked ? 'Unlock' : 'Lock', { className: locked ? 'go' : '' });
+    btn.onclick = () => toggleAutoLock(s.scanPatchId, s.modelPatchId);
+    item.append(meta, btn);
+    sl.append(item);
+  }
+  buttons();
+}
+async function runAutoFound() {
+  if (!M || !C || autoFound.running) return;
+  foundClearPreview();
+  stopAutoWorker();
+  const runId = ++autoFound.runId;
+  autoFound.running = true;
+  autoFound.baseT = C.T.clone();
+  autoFound.preview = null;
+  autoStatus(0.02, 'Preparing concrete geometry and point cloud…');
+  buttons();
+
+  const input = {
+    model: { classes: modelClassesForAuto(), elems: M.elems || {}, origin: M.origin.slice() },
+    scan: { pos: C.pos, origin: C.origin.slice(), unitScale: unit($('unitC').value) }
+  };
+  const opts = {
+    allowTilt: $('autoTilt').checked,
+    hiddenIds: [...hidden],
+    onlyVisible: true,
+    lockedPairs: autoFound.lockedPairs.slice(),
+    ...(autoFound.typeOverrides ? { includeTypes: [...autoFound.typeOverrides] } : {})
+  };
+
+  const finish = res => {
+    if (runId !== autoFound.runId) return;
+    autoFound.running = false;
+    autoFound.worker = null;
+    if (!res?.ok) {
+      autoFound.result = null;
+      autoStatus(null, res?.error || 'Automatic foundation alignment failed.', !res?.canceled);
+      updateAutoUI();
+      return;
+    }
+    autoFound.result = res;
+    autoFound.selected = 0;
+    const top = res.candidates[0];
+    autoStatus(null, top.ambiguous
+      ? `Found ${res.candidates.length} candidates (ambiguous). Inspect alternatives or lock a reference before accepting.`
+      : `Preview ready (${top.confidence} confidence, ${res.candidates.length} candidate${res.candidates.length > 1 ? 's' : ''}). Review and click Accept alignment.`);
+    selectAutoCandidate(0);
+    if (res.ambiguous) $('autoSurfDet').open = true;
+  };
+
+  try {
+    const w = new Worker('./foundation-auto-worker.mjs', { type: 'module' });
+    autoFound.worker = w;
+    w.onmessage = ({ data }) => {
+      if (runId !== autoFound.runId) return;
+      if (data.t === 'progress') autoStatus(data.f, data.msg);
+      else if (data.t === 'done') { w.terminate(); finish(data.result); }
+      else if (data.t === 'error') { w.terminate(); finish({ ok: false, error: data.msg }); }
+    };
+    w.onerror = async () => {
+      // Fallback to synchronous main-thread execution if module worker is blocked (e.g., file://)
+      if (runId !== autoFound.runId) return;
+      w.terminate(); autoFound.worker = null;
+      autoStatus(0.1, 'Running foundation recognition on main thread…');
+      await pause();
+      try {
+        const res = autoAlignFoundation(input, { ...opts, onProgress: (f, msg) => autoStatus(f, msg), shouldCancel: () => runId !== autoFound.runId });
+        finish(res);
+      } catch (e) { finish({ ok: false, error: e.message || String(e) }); }
+    };
+    w.postMessage({ t: 'autoFound', input, opts });
+  } catch {
+    autoStatus(0.1, 'Running foundation recognition…');
+    await pause();
+    try {
+      const res = autoAlignFoundation(input, { ...opts, onProgress: (f, msg) => autoStatus(f, msg), shouldCancel: () => runId !== autoFound.runId });
+      finish(res);
+    } catch (e) { finish({ ok: false, error: e.message || String(e) }); }
+  }
+}
+function acceptAutoFound() {
+  if (!autoFound.preview) return;
+  const T = autoFound.preview.T.clone(), cand = autoFound.preview.cand;
+  autoFound.preview = null;
+  move(T);
+  readManual();
+  autoStatus(null, `Accepted candidate #${cand.rank} (Yaw ${cand.rotationDeg.yaw.toFixed(2)}°, control RMS ${ftin(cand.controlRmsM, 64)}). Use Undo move to revert.`);
+  fit(`Auto-aligned foundation (candidate #${cand.rank}, ${cand.confidence} confidence). Use Undo move to revert or Save alignment to export.`);
+  tip('Automatic foundation alignment accepted. Use Undo move to revert it.');
+}
+function cancelAutoFound() {
+  if (!autoFound.preview) return;
+  autoFoundClearPreview();
+  autoStatus(null, 'Preview canceled. Scan restored; candidates remain selectable above.');
+  tip('Auto-alignment preview canceled. Scan returned to its previous placement.');
 }
 
 /* ---------- Fine fit: slide the scan onto the nearest steel surfaces ---------- */
@@ -1190,14 +1539,14 @@ function rotationMatrix(center, axis, deg) {
 function rotateScan(axis, deg) {
   if (!M || !C) return fit('Open the steel and the scan first.');
   if (!Number.isFinite(deg) || Math.abs(deg) < 1e-9) return fit('Enter a non-zero rotation angle in degrees.');
-  foundClearPreview();
+  foundClearPreview(); autoFoundClearPreview();
   const c = boxC().getCenter(V()), m = rotationMatrix(c, axis, deg);
   move(m.multiply(C.T)); drawPairs();
   fit(`Turned the scan ${deg > 0 ? '+' : ''}${deg.toFixed(2)}° around ${axis === 2 ? 'the vertical axis' : axis === 0 ? 'X' : 'Y'}.`);
 }
 function startRotateDrag(e) {
   if (!M || !C) return;
-  foundClearPreview();
+  foundClearPreview(); autoFoundClearPreview();
   rotDrag = { id: e.pointerId, x: e.clientX, T: C.T.clone(), c: boxC().getCenter(V()), deg: 0, moved: false };
   try { cv.setPointerCapture(e.pointerId); } catch {}
   cv.focus({ preventScroll: true });
@@ -1244,7 +1593,7 @@ function applyManual() {
   const T = manualT();
   if (!T) { $('manNote').textContent = 'Enter numeric X, Y, Z and rotation values.'; return; }
   const vals = ['manX', 'manY', 'manZ', 'manRot'].map(id => $(id).value);
-  foundClearPreview(); move(T); drawPairs();
+  foundClearPreview(); autoFoundClearPreview(); move(T); drawPairs();
   const text = `Applied placement: X ${vals[0]} ft, Y ${vals[1]} ft, Z ${vals[2]} ft, rotation ${vals[3]}°.`;
   $('manNote').textContent = text; fit(text);
 }
@@ -1345,6 +1694,14 @@ function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptM
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
 $('fndStart').onclick = () => { if (tool === 'found') return setTool('orbit'); if (found.picks.length === 6 && !found.preview) return previewFound(); setTool('found'); };
 $('fndBack').onclick = foundBack; $('fndReset').onclick = foundReset; $('fndPreview').onclick = previewFound; $('fndAccept').onclick = acceptFound; $('fndCancel').onclick = cancelFound; $('fndTilt').onchange = () => { if (found.preview) previewFound(); };
+$('autoRun').onclick = runAutoFound; $('autoCancelRun').onclick = stopAutoWorker;
+$('autoConcReset').onclick = () => { autoFound.typeOverrides = null; updateConcreteUI(); };
+$('autoShowMatch').onchange = $('autoShowAll').onchange = drawAutoFound;
+$('autoCandSel').onchange = e => selectAutoCandidate(+e.target.value);
+$('autoPrev').onclick = () => selectAutoCandidate(Math.max(0, autoFound.selected - 1));
+$('autoNext').onclick = () => selectAutoCandidate(Math.min((autoFound.result?.candidates?.length || 1) - 1, autoFound.selected + 1));
+$('autoAccept').onclick = acceptAutoFound; $('autoCancel').onclick = cancelAutoFound; $('autoClear').onclick = () => clearAutoFound(false);
+$('autoResolve').onclick = runAutoFound; $('autoClearLocks').onclick = () => { autoFound.lockedPairs = []; updateAutoUI(); };
 const rotateBy = s => rotateScan(+$('rotAxis').value, s * +$('rotDeg').value);
 $('rotNeg').onclick = () => rotateBy(-1); $('rotPos').onclick = () => rotateBy(1); $('rotDeg').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); rotateBy(1); } };
 $('manApply').onclick = applyManual; $('manRead').onclick = readManual; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); applyManual(); } };
@@ -1379,7 +1736,7 @@ renderChangelog();
 $('ver').textContent = 'v' + VERSION;
 $('ver').onclick = () => $('release').showModal(); $('releaseClose').onclick = () => $('release').close(); $('release').addEventListener('click', e => { if (e.target === $('release')) $('release').close(); });
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, rotateScan, applyManual, readManual };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
 sample().catch(e => fail('C', e));
 </script>
 </body>
