@@ -120,6 +120,83 @@ function buildAutoFoundationSummary(af) {
   };
 }
 
+const INSPECTION_SETTING_KEYS = [
+  'toleranceMeters', 'minCoverage', 'minSupportPoints', 'minSupportCells',
+  'associationRadiusMeters', 'coverageRadiusMeters', 'observationRadiusMeters',
+  'ambiguityMarginMeters', 'ambiguityRatioThreshold', 'normalAlignThreshold',
+  'minAxisEvidence', 'densityCellMeters', 'coverageSampleSpacingMeters',
+  'minCoverageSamples', 'maxCoverageSamples', 'maxAnalysisPoints', 'sampleSeed'
+];
+
+function finiteNumberMap(obj, keys) {
+  if (!obj || typeof obj !== 'object') return null;
+  const out = {};
+  for (const k of keys) if (Number.isFinite(obj[k])) out[k] = obj[k];
+  return Object.keys(out).length ? out : null;
+}
+
+function buildStructuralInspectionPayload(si) {
+  if (!si || typeof si !== 'object') return null;
+  const settings = si.settings && typeof si.settings === 'object' ? {
+    unit: ['ft', 'in', 'mm', 'm'].includes(si.settings.unit) ? si.settings.unit : 'in',
+    ...(finiteNumberMap(si.settings, INSPECTION_SETTING_KEYS) || {})
+  } : null;
+  const s = si.summary && typeof si.summary === 'object' ? si.summary : null;
+  let summary = null;
+  if (s) {
+    const counts = {};
+    const rawCounts = s.totals?.counts || {};
+    for (const k of Object.keys(rawCounts)) if (Number.isFinite(rawCounts[k])) counts[k] = rawCounts[k];
+    const mw = s.totals?.memberWeighted || {};
+    summary = {
+      schema: cleanString(s.schema, 64),
+      algorithmVersion: cleanString(s.algorithmVersion, 32),
+      status: cleanString(s.status, 24),
+      generatedAt: cleanString(s.generatedAt, 40),
+      model: s.model ? {
+        name: cleanString(s.model.name, 260),
+        units: VALID_UNITS.has(s.model.units) ? s.model.units : null,
+        fingerprint: buildIdentity(s.model.fingerprint)
+      } : null,
+      cloud: s.cloud ? {
+        name: cleanString(s.cloud.name, 260),
+        units: VALID_UNITS.has(s.cloud.units) ? s.cloud.units : null,
+        fingerprint: buildIdentity(s.cloud.fingerprint),
+        analyzedPointCount: Number.isFinite(s.cloud.analyzedPointCount) ? s.cloud.analyzedPointCount : null
+      } : null,
+      alignment: s.alignment && isFiniteTuple(s.alignment.matrix, 16) ? { matrix: s.alignment.matrix.slice() } : null,
+      config: finiteNumberMap(s.config, INSPECTION_SETTING_KEYS),
+      sampling: s.sampling && typeof s.sampling === 'object' ? {
+        inputPointCount: Number.isFinite(s.sampling.inputPointCount) ? s.sampling.inputPointCount : null,
+        analyzedPointCount: Number.isFinite(s.sampling.analyzedPointCount) ? s.sampling.analyzedPointCount : null,
+        prefiltered: Boolean(s.sampling.prefiltered),
+        spatiallySubsampled: Boolean(s.sampling.spatiallySubsampled),
+        seed: Number.isFinite(s.sampling.seed) ? s.sampling.seed : null,
+        maxAnalysisPoints: Number.isFinite(s.sampling.maxAnalysisPoints) ? s.sampling.maxAnalysisPoints : null
+      } : null,
+      totals: s.totals ? {
+        memberCount: Number.isFinite(s.totals.memberCount) ? s.totals.memberCount : null,
+        inspectedCount: Number.isFinite(s.totals.inspectedCount) ? s.totals.inspectedCount : null,
+        measurableMemberCount: Number.isFinite(s.totals.measurableMemberCount) ? s.totals.measurableMemberCount : null,
+        counts,
+        memberWeighted: {
+          meanAbsMedianMeters: Number.isFinite(mw.meanAbsMedianMeters) ? mw.meanAbsMedianMeters : null,
+          medianAbsMedianMeters: Number.isFinite(mw.medianAbsMedianMeters) ? mw.medianAbsMedianMeters : null,
+          maxAbsMedianMeters: Number.isFinite(mw.maxAbsMedianMeters) ? mw.maxAbsMedianMeters : null,
+          meanCoverage: Number.isFinite(mw.meanCoverage) ? mw.meanCoverage : null,
+          membersWithAmbiguousEvidence: Number.isFinite(mw.membersWithAmbiguousEvidence) ? mw.membersWithAmbiguousEvidence : 0
+        },
+        toleranceMeters: Number.isFinite(s.totals.toleranceMeters) ? s.totals.toleranceMeters : null
+      } : null,
+      limitations: Array.isArray(s.limitations) ? s.limitations.filter(l => typeof l === 'string').slice(0, 32).map(l => l.slice(0, 500)) : [],
+      warnings: Array.isArray(s.warnings) ? s.warnings.filter(w => typeof w === 'string').slice(0, 32).map(w => w.slice(0, 500)) : [],
+      timing: s.timing && typeof s.timing === 'object' ? { totalMs: Number.isFinite(s.timing.totalMs) ? s.timing.totalMs : null } : null
+    };
+  }
+  if (!settings && !summary) return null;
+  return { settings, summary };
+}
+
 export function createProjectManifest(state, options = {}) {
   const includeCloudUrls = Boolean(options.includeCloudUrls);
   const warnings = [];
@@ -206,7 +283,7 @@ export function createProjectManifest(state, options = {}) {
     app: 'ScanFlow',
     schema: PROJECT_SCHEMA,
     manifestVersion: MANIFEST_VERSION,
-    appVersion: cleanString(state.appVersion, 32) || '1.6.0',
+    appVersion: cleanString(state.appVersion, 32) || '1.7.0',
     createdAt: new Date().toISOString(),
     project: {
       title: cleanString(options.title ?? state.title, 160) || 'ScanFlow Project',
@@ -250,6 +327,7 @@ export function createProjectManifest(state, options = {}) {
       annotations
     },
     foundationAuto: buildAutoFoundationSummary(state.foundationAuto),
+    ...(state.structuralInspection ? { structuralInspection: buildStructuralInspectionPayload(state.structuralInspection) } : {}),
     ...(state.cadPlacement ? {
       cadPlacement: {
         displayUnit: VALID_UNITS.has(state.cadPlacement.displayUnit) ? state.cadPlacement.displayUnit : 'ft',
