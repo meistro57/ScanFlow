@@ -2,7 +2,7 @@
 
 **Compare structural steel with a laser scan in your browser.** Walk through the model and point cloud together, cut a section through a connection, and see where the scanned surfaces differ from the design.
 
-[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [Open from Cloud](#open-from-cloud) · [Portable projects](#portable-projects) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [CAD placement](#cad-placement--advance-steel) · [GitHub Pages](#publish-with-github-pages)
+[Try the sample](#try-the-sample) · [Run locally](#run-locally) · [Open from Cloud](#open-from-cloud) · [Portable projects](#portable-projects) · [File formats](#file-formats) · [Align a scan](#align-a-scan) · [CAD placement](#cad-placement--advance-steel) · [Structural inspection](#inspect-structural-members) · [GitHub Pages](#publish-with-github-pages)
 
 ## Try the sample
 
@@ -12,6 +12,7 @@ ScanFlow opens with a simulated steel frame and scan. Can you spot the low beam 
 2. Under **Appearance**, change **Scan color** to **Distance from steel**.
 3. Set **Tolerance** to **1/2"** and click **Check distances**.
 4. Drag to orbit, right-drag to pan and scroll to zoom. Click a steel member to inspect its mark and section.
+5. Expand **Structural inspection** and click **Run inspection** to classify each member and measure beam elevation and column plumbness.
 
 
 <img width="2324" height="1718" alt="image" src="https://github.com/user-attachments/assets/115bcd8f-06b3-4118-88d9-e4119e0069f5" />
@@ -21,7 +22,7 @@ ScanFlow opens with a simulated steel frame and scan. Can you spot the low beam 
 <details>
 <summary>Check your findings</summary>
 
-Beam **B1** sits **1½ inches low**. Column **C6** leans **1 inch**. Try changing the tolerance and watch how the percentage changes.
+Beam **B1** sits **1½ inches low**. Column **C6** leans **1 inch**. Try changing the tolerance and watch how the percentage changes. In **Structural inspection**, B1 and C6 are classified **Outside tolerance**; B1 measures about **1½ inches low** in elevation. The built-in sample uses thin W-section geometry, so the sample C6 lean reads somewhat under 1 inch; the deterministic test fixture measures 1 inch.
 
 </details>
 
@@ -58,6 +59,7 @@ Expand **Project** in the side panel to save or reopen a versioned **`.scanflow.
 - Accepted rigid alignment transform and alignment method.
 - Visibility toggles, hidden steel parts, hidden IFC classes and appearance settings.
 - Perspective or orthographic camera position and target, section box, measurements, inspection notes, distance-check tolerance and automatic foundation alignment summaries.
+- Structural inspection settings (units, default and optional per-measurement tolerances, minimum coverage/support, sampling configuration) and the latest inspection summary (classification counts, totals, fingerprints, alignment matrix/method/committed snapshot, sampling metadata and algorithm version).
 
 Private cloud share URLs are **excluded by default** on export; check **Include cloud share URLs in export** only when sharing a project with an authorized teammate. API keys and credentials are never exported. When reopening a project, ScanFlow checks file identities and warns before applying a saved alignment to changed geometry. Existing `scan-alignment.json` files continue to work seamlessly.
 
@@ -134,6 +136,22 @@ Use **Distance from steel** and **Check distances** after alignment. The percent
 
 **Field verification matters.** Testing to date uses simulated models and scans. Check critical dimensions against independent field measurements before relying on a result.
 
+## Inspect structural members
+
+Expand **Structural inspection** after committing or confirming the alignment to inspect every steel member against the scan. Previews and unconfirmed real-file initial placements block inspection and export; the built-in sample is accepted as a synthetic demonstration.
+
+1. Choose **Units** (**Fractional inches**, **Decimal feet** or **Millimetres**) and set a **Tolerance**. Tolerances are configurable; no universal industry acceptance standard is implied.
+2. Adjust **Min coverage %** and **Min support pts** if needed, then click **Run inspection**. Processing runs in a background Web Worker with progress and **Cancel**.
+3. Review the project totals and the searchable/sortable member list. Each member shows its classification, median and 95th-percentile absolute deviation, coverage percentage, confidence, ambiguity and, where observable, elevation or plumbness.
+4. Click a member row to focus the camera on it or **Isolate** it. Use **Colourise** to switch signed-deviation colourisation between **Steel geometry** and **Point cloud**; colours distinguish positive deviations (blue), negative deviations (orange), within tolerance (green), insufficient coverage (grey), ambiguous (purple) and potentially missing (red).
+5. Export findings with **Export CSV** or **Export JSON** (`scanflow.inspection.v1`). Both include model/scan fingerprints, the snapped accepted alignment matrix/method/committed state, member identifiers, statistics, coverage, confidence/ambiguity, per-criterion measured values/tolerances/availability/verdicts, classification, default and per-measurement tolerances, import/inspection sampling metadata (seeds, algorithm versions, budgets, retained counts), algorithm version and documented limitations. Exports are refused for invalid settings or stale/incomplete results. Tolerances for surface deviation, beam elevation, column plumbness and directional displacement can be overridden independently; blank overrides inherit the default tolerance.
+
+Members are classified as **Within tolerance**, **Outside tolerance**, **Insufficient coverage**, **Unobserved**, **Potentially missing**, **Ambiguous correspondence** or **Not inspected**. Any evaluated applicable measurement exceeding its own tolerance forces **Outside tolerance**; unavailable measurements stay explicitly unevaluated. Coverage is measured independently from model surface samples against scan presence, not only from scan-to-model proximity; unobserved members are never reported as compliant or definitively missing. Per-member statistics are spatially density-normalised, absolute-deviation statistics do not cancel opposing signs, and project totals weight each member equally, so dense scan regions cannot dominate results. Signed deviations are measured along reliable model surface normals, and ambiguous matches are excluded rather than given a confident sign.
+
+Changing the model, scan, units, committed alignment, hidden parts or inspection settings cancels any running run and invalidates stale results; stale worker results are also rejected against a snapshotted alignment/geometry scope. Scan import and inspection sampling are deterministic and seeded, so repeated fresh imports of the same file under the same point budget retain equivalent samples and findings. Isolation is a view-only state and cannot alter the inspection scope. The scan is never realigned, stretched or modified during inspection. The existing **Distance from steel** mode remains available.
+
+**Limitations.** Results are scanned-surface evidence against the aligned model and are not a fabrication or erection certification. Tangential slip along a face is not observable from surface normals, unavailable axes remain unevaluated, and partial/one-sided scans can understate or omit measurements. Adjacent concrete, slabs, decking or fireproofing within the association radius (6 in default) can influence nearby members such as base plates. Very large leans on thin open sections can be slightly understated because nearest-face association may switch to the opposite face of a web or flange. Columns with cross-sections rotated relative to world axes can understate lean by up to about 10% on short columns and are flagged with reduced confidence. Verify critical dimensions against independent field measurements. See [docs/inspection-engine.md](docs/inspection-engine.md) for the algorithms, deterministic fixture accuracy, performance measurements and limitations.
+
 ## Publish with GitHub Pages
 
 In the repository, open **Settings → Pages**. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/ (root)`, then **Save**. After deployment, use **Visit site** to open the viewer.
@@ -152,14 +170,20 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 | [foundation-auto.mjs](foundation-auto.mjs) | Automatic concrete isolation, feature extraction and rigid foundation registration |
 | [foundation-auto-worker.mjs](foundation-auto-worker.mjs) | Background ES module Web Worker for automatic foundation registration |
 | [foundation-solver.mjs](foundation-solver.mjs) | Deterministic plane fitting and six-click foundation registration |
+| [inspection-engine.mjs](inspection-engine.mjs) | Deterministic per-member structural inspection engine, coverage/classification, summaries and CSV/JSON exports |
+| [inspection-worker.mjs](inspection-worker.mjs) | Background ES module Web Worker for structural inspection |
 | [assets/scanflow.svg](assets/scanflow.svg) | ScanFlow wordmark and logo |
 | [docs/cloud-import-and-projects.md](docs/cloud-import-and-projects.md) | Cloud provider research, connector security model, portable project format and large-file architecture |
+| [docs/inspection-engine.md](docs/inspection-engine.md) | Structural inspection algorithms, classifications, interface, exports, measured accuracy, performance and limitations |
 | [docs/auto-foundation-alignment.md](docs/auto-foundation-alignment.md) | Automatic foundation recognition algorithms, benchmarks, limitations and roadmap hooks |
 | [docs/cad-placement-advance-steel.md](docs/cad-placement-advance-steel.md) | Coordinate-frame conventions, Advance Steel CAD placement math, RCP/E57 correspondence and limitations |
 | [tests/cloud-import.test.mjs](tests/cloud-import.test.mjs) | Node tests for cloud providers, header validation, streaming, cancellation, Range resume and memory |
 | [tests/cloud-connector.test.mjs](tests/cloud-connector.test.mjs) | Node tests for connector SSRF/redirect/origin/size protections and Range streaming |
 | [tests/project-manifest.test.mjs](tests/project-manifest.test.mjs) | Node tests for portable project manifests, privacy scrubbing and file-change detection |
 | [tests/cad-placement.test.mjs](tests/cad-placement.test.mjs) | Node tests for CAD placement round-trips, independent points, large survey offsets, RCP/E57 offsets, tilt and exports |
+| [tests/inspection-engine.test.mjs](tests/inspection-engine.test.mjs) | Node tests for structural inspection fixtures, coverage, classification, exports, manifests and cancellation |
+| [tests/browser-inspection.mjs](tests/browser-inspection.mjs) | Headless Chromium end-to-end inspection workflow test (no npm dependencies; writes screenshots) |
+| [tests/synthetic-inspection.mjs](tests/synthetic-inspection.mjs) | Deterministic synthetic steel and scan fixtures for inspection tests |
 | [tests/foundation.test.mjs](tests/foundation.test.mjs) | Node tests for plane fits, rigid transforms, units and undo/reset |
 | [tests/auto-foundation.test.mjs](tests/auto-foundation.test.mjs) | Node tests and benchmarks for automatic foundation registration |
 | [tests/synthetic-foundations.mjs](tests/synthetic-foundations.mjs) | Synthetic concrete foundation and laser-scan dataset generator |
@@ -169,7 +193,13 @@ Keep [index.html](index.html), `ifc-engine.js` and `laz-engine.js` together at t
 Run all deterministic Node tests (Node 20 or newer):
 
 ```bash
-node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs tests/cloud-import.test.mjs tests/cloud-connector.test.mjs tests/project-manifest.test.mjs tests/cad-placement.test.mjs
+node --test tests/foundation.test.mjs tests/auto-foundation.test.mjs tests/cloud-import.test.mjs tests/cloud-connector.test.mjs tests/project-manifest.test.mjs tests/cad-placement.test.mjs tests/inspection-engine.test.mjs
+```
+
+Run the Chromium inspection workflow test (requires a local Chromium/Chrome binary, or set `CHROME_PATH`):
+
+```bash
+node tests/browser-inspection.mjs
 ```
 
 
