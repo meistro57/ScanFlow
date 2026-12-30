@@ -13,6 +13,7 @@ import {
   selectSpatialSampleIndices,
   INSPECTION_SCHEMA,
   INSPECTION_ALGORITHM_VERSION,
+  INSPECTION_SAMPLING_ALGORITHM_VERSION,
   INSPECTION_IN,
   INSPECTION_LIMITATIONS,
   CLASSIFICATIONS,
@@ -416,6 +417,10 @@ test('inspection report summary and portable project manifest preserve settings 
       settings: {
         unit: 'in',
         toleranceMeters: 0.5 * IN,
+        surfaceToleranceMeters: 0.5 * IN,
+        elevationToleranceMeters: 0.75 * IN,
+        plumbnessToleranceMeters: 0.25 * IN,
+        displacementToleranceMeters: 1 * IN,
         minCoverage: 0.3,
         minSupportPoints: 20,
         minSupportCells: 8,
@@ -435,7 +440,13 @@ test('inspection report summary and portable project manifest preserve settings 
   assert.equal(manifest.schema, 'scanflow.project.v1');
   assert.equal(manifest.manifestVersion, 1);
   assert.equal(manifest.structuralInspection.settings.toleranceMeters, 0.5 * IN);
+  assert.equal(manifest.structuralInspection.settings.surfaceToleranceMeters, 0.5 * IN);
+  assert.equal(manifest.structuralInspection.settings.elevationToleranceMeters, 0.75 * IN);
+  assert.equal(manifest.structuralInspection.settings.plumbnessToleranceMeters, 0.25 * IN);
+  assert.equal(manifest.structuralInspection.settings.displacementToleranceMeters, 1 * IN);
   assert.equal(manifest.structuralInspection.settings.unit, 'in');
+  assert.equal(manifest.structuralInspection.summary.sampling.algorithmVersion, INSPECTION_SAMPLING_ALGORITHM_VERSION);
+  assert.equal(manifest.structuralInspection.summary.alignment.committed, false);
   assert.equal(manifest.structuralInspection.summary.algorithmVersion, INSPECTION_ALGORITHM_VERSION);
   assert.deepEqual(manifest.structuralInspection.summary.totals.counts, r.totals.counts);
   assert.equal(manifest.structuralInspection.summary.generatedAt, '2026-12-30T12:00:00.000Z');
@@ -475,4 +486,167 @@ test('default settings are configurable and geometry/normal inputs are not modif
   assert.deepEqual(fx.input.model.classes[0].pos, pos0);
   assert.deepEqual(fx.input.model.classes[0].idx, idx0);
   assert.deepEqual(fx.input.cloud.positions, cf0);
+});
+
+
+test('measurement-specific tolerance criteria prevent false compliant verdicts', () => {
+  const fx = fixtureColumnLean();
+  const tol = 0.85 * IN;
+  const r = runInspection(fx.input, { toleranceMeters: tol });
+  const m = r.members[0];
+  assert.ok(m.plumbness.available && Math.abs(m.plumbness.extrapolatedTopOffsetMeters / IN - 1.0019918) < 0.001);
+  assert.equal(m.classification, 'outside-tolerance');
+  assert.equal(m.criteria.overall.verdict, 'fail');
+  assert.ok(m.criteria.overall.failing.includes('columnPlumbness'));
+  assert.equal(m.criteria.columnPlumbness.available, true);
+  assert.equal(m.criteria.columnPlumbness.evaluated, true);
+  assert.equal(m.criteria.columnPlumbness.toleranceMeters, tol);
+  assert.ok(Math.abs(m.criteria.columnPlumbness.measuredMeters / IN - 1.0019918) < 0.001);
+  assert.equal(m.criteria.columnPlumbness.verdict, 'fail');
+  assert.equal(m.criteria.beamElevation.applicable, false);
+  assert.equal(m.criteria.beamElevation.verdict, 'not-applicable');
+  assert.equal(m.criteria.surfaceDeviation.toleranceMeters, tol);
+  assert.equal(m.criteria.directionalDisplacement.verdict, 'pass');
+
+  // Independent overrides apply without changing the legacy default.
+  const looseDefault = runInspection(fx.input, {
+    toleranceMeters: 2 * IN,
+    plumbnessToleranceMeters: 0.5 * IN
+  });
+  assert.equal(looseDefault.members[0].criteria.surfaceDeviation.toleranceMeters, 2 * IN);
+  assert.equal(looseDefault.members[0].criteria.columnPlumbness.toleranceMeters, 0.5 * IN);
+  assert.equal(looseDefault.members[0].classification, 'outside-tolerance');
+  assert.deepEqual(looseDefault.members[0].criteria.overall.failing, ['columnPlumbness']);
+
+  // Beam elevation has its own criterion and override.
+  const low = fixtureBeamLow();
+  const elev = runInspection(low.input, { toleranceMeters: 2 * IN, elevationToleranceMeters: 1 * IN });
+  assert.equal(elev.members[0].criteria.beamElevation.toleranceMeters, 1 * IN);
+  assert.equal(elev.members[0].criteria.beamElevation.verdict, 'fail');
+  assert.equal(elev.members[0].classification, 'outside-tolerance');
+
+  // Surface tolerance can be stricter than the default.
+  const surface = runInspection(low.input, { toleranceMeters: 2 * IN, surfaceToleranceMeters: 0.1 * IN });
+  assert.equal(surface.members[0].criteria.surfaceDeviation.verdict, 'fail');
+  assert.equal(surface.members[0].criteria.beamElevation.verdict, 'pass');
+
+  // Displacement criterion override can fail on its own.
+  const disp = runInspection(low.input, { toleranceMeters: 2 * IN, displacementToleranceMeters: 1 * IN });
+  assert.equal(disp.members[0].criteria.directionalDisplacement.verdict, 'fail');
+  assert.equal(disp.members[0].criteria.directionalDisplacement.worstAxis, 'z');
+});
+
+test('unavailable measurements remain explicitly unevaluated', () => {
+  const partial = fixturePartialOcclusion();
+  const r = runInspection(partial.input);
+  const m = r.members[0];
+  assert.equal(m.classification, 'insufficient-coverage');
+  assert.equal(m.criteria.surfaceDeviation.evaluated, false);
+  assert.equal(m.criteria.surfaceDeviation.verdict, 'unevaluated');
+  assert.equal(m.criteria.beamElevation.evaluated, false);
+  assert.equal(m.criteria.beamElevation.verdict, 'unevaluated');
+  assert.equal(m.criteria.directionalDisplacement.axes.x.available, false);
+  assert.equal(m.criteria.directionalDisplacement.axes.x.verdict, 'unevaluated');
+
+  const ambiguous = runInspection(fixtureParallelAmbiguous().input);
+  for (const pm of ambiguous.members.filter(m => m.ambiguous.count > 0)) {
+    assert.equal(pm.criteria.surfaceDeviation.verdict, 'unevaluated');
+    assert.equal(pm.criteria.directionalDisplacement.verdict, 'unevaluated');
+    assert.equal(pm.criteria.beamElevation.verdict, 'unevaluated');
+  }
+  const mixed = runInspection(fixtureMixedMembers().input);
+  const missing = byGuid(mixed, 'GUID-BM');
+  assert.equal(missing.criteria.surfaceDeviation.verdict, 'unevaluated');
+  assert.equal(missing.criteria.surfaceDeviation.available, false);
+});
+
+test('opposite-sign deviations do not cancel in statistics or colouring', () => {
+  const fx = fixtureSurfaceSigns();
+  const r = runInspection(fx.input);
+  const pos = byMark(r, 'CP'), neg = byMark(r, 'CN');
+  // The inward fixture previously under-reported p95 |deviation| because signed
+  // cell means cancelled near edges; absolute cell means keep the magnitude.
+  assert.ok(pos.stats.p95Abs > 0.7 * IN, `positive p95 ${pos.stats.p95Abs}`);
+  assert.ok(neg.stats.p95Abs > 0.7 * IN, `negative p95 ${neg.stats.p95Abs}`);
+  assert.equal(pos.stats.direction, 'positive');
+  assert.equal(neg.stats.direction, 'negative');
+  assert.equal(inspectionMemberColorKey(pos), 'positive');
+  assert.equal(inspectionMemberColorKey(neg), 'negative');
+
+  // A translated member has mixed signs across opposing faces; the colour must
+  // follow the reliable displacement direction rather than a near-zero median.
+  const low = runInspection(fixtureBeamLow().input).members[0];
+  assert.equal(low.stats.direction, 'mixed');
+  assert.ok(low.displacement.z.available && low.displacement.z.meters < 0);
+  assert.equal(inspectionMemberColorKey(low), 'negative');
+});
+
+test('invalid tolerance inputs and invalid or stale reports are rejected on export', () => {
+  for (const key of ['toleranceMeters', 'surfaceToleranceMeters', 'elevationToleranceMeters', 'plumbnessToleranceMeters', 'displacementToleranceMeters']) {
+    assert.throws(() => defaultInspectionSettings({ [key]: 0 }), /Invalid/);
+    assert.throws(() => defaultInspectionSettings({ [key]: -0.01 }), /Invalid/);
+    assert.throws(() => defaultInspectionSettings({ [key]: Number.NaN }), /Invalid/);
+    assert.throws(() => defaultInspectionSettings({ [key]: Infinity }), /Invalid/);
+    assert.throws(() => defaultInspectionSettings({ [key]: '0.5' }), /Invalid/);
+    assert.throws(() => runInspection(fixtureBeamLow().input, { [key]: -1 }), /Invalid/);
+  }
+  const valid = runInspection(fixtureBeamLow().input);
+  const badTol = JSON.parse(JSON.stringify(valid));
+  badTol.config.surfaceToleranceMeters = 0;
+  assert.throws(() => exportInspectionJson(badTol), /invalid surfaceToleranceMeters/i);
+  assert.throws(() => exportInspectionCsv(badTol), /invalid surfaceToleranceMeters/i);
+  const stale = { ...valid, stale: true };
+  assert.throws(() => exportInspectionJson(stale), /stale/i);
+  assert.throws(() => exportInspectionCsv(stale), /stale/i);
+  const cancelled = JSON.parse(JSON.stringify(valid));
+  cancelled.status = 'cancelled';
+  assert.throws(() => exportInspectionJson(cancelled), /status/i);
+  const badMatrix = JSON.parse(JSON.stringify(valid));
+  badMatrix.alignment.matrix = [1, 2, 3];
+  assert.throws(() => exportInspectionJson(badMatrix), /alignment matrix/i);
+});
+
+test('sampling metadata records algorithm versions, seeds and budgets', () => {
+  const fx = fixtureBeamLow();
+  fx.input.cloud.sampling = {
+    algorithmVersion: '1.0.0', seed: 1337, importPointBudget: 600,
+    retainedPointCount: fx.input.cloud.pointCount, totalPointCount: fx.input.cloud.pointCount
+  };
+  fx.input.alignment = { method: 'faces', committed: true, state: 'accepted', updatedAt: '2026-12-30T00:00:00.000Z', snapshotAt: '2026-12-30T00:00:01.000Z' };
+  const r = runInspection(fx.input, { maxAnalysisPoints: 120, sampleSeed: 42 });
+  assert.equal(r.sampling.algorithmVersion, INSPECTION_SAMPLING_ALGORITHM_VERSION);
+  assert.equal(r.sampling.seed, 42);
+  assert.equal(r.sampling.inspectionPointBudget, 120);
+  assert.equal(r.sampling.maxAnalysisPoints, 120);
+  assert.equal(r.sampling.importAlgorithmVersion, '1.0.0');
+  assert.equal(r.sampling.importSeed, 1337);
+  assert.equal(r.sampling.importPointBudget, 600);
+  assert.equal(r.sampling.retainedPointCount, fx.input.cloud.pointCount);
+  assert.ok(r.sampling.analyzedPointCount <= 120 && r.sampling.analyzedPointCount > 0);
+  assert.equal(r.sampling.spatiallySubsampled, true);
+  assert.equal(r.cloud.sampling.seed, 1337);
+  assert.equal(r.alignment.method, 'faces');
+  assert.equal(r.alignment.committed, true);
+  assert.equal(r.alignment.state, 'accepted');
+  assert.equal(r.alignment.snapshotAt, '2026-12-30T00:00:01.000Z');
+  const r2 = runInspection(fx.input, { maxAnalysisPoints: 120, sampleSeed: 42 });
+  assert.deepEqual(r.members, r2.members);
+  assert.deepEqual(r.sampling, r2.sampling);
+});
+
+test('rotated column plumbness limitation is exposed with reduced confidence', () => {
+  const fx = fixtureRotatedMembers();
+  const r = runInspection(fx.input);
+  const cr = byGuid(r, 'GUID-CR');
+  assert.ok(cr.plumbness.available);
+  const err = Math.abs(cr.plumbness.extrapolatedTopOffsetMeters - 1 * IN) / IN;
+  assert.ok(err > 0.05 && err < 0.1, `rotated lean error ${err}`);
+  assert.equal(cr.plumbness.rotatedCrossSection, true);
+  assert.equal(cr.plumbness.confidence.level, 'medium');
+  assert.ok(cr.plumbness.uncertaintyMeters > 0.05 * IN);
+  assert.equal(cr.confidence.level, 'medium');
+  assert.equal(cr.criteria.columnPlumbness.confidence.level, 'medium');
+  assert.ok(r.limitations.some(l => /tangential/i.test(l)));
+  assert.ok(r.limitations.some(l => /unevaluated/i.test(l)));
+  assert.ok(r.limitations.some(l => /rotated relative to the world axes/i.test(l)));
 });

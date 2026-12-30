@@ -132,6 +132,7 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
     <p class="note" id="locked" role="status"></p>
     <div class="row"><button id="solveF" class="go" disabled>Line up from faces</button><button id="clearFaces">Clear</button></div>
     <p class="note" id="alignNote">Or match points for a rough start. Two pairs is enough when the scan is level; use three or four, spread wide.</p>
+    <div class="row" style="justify-content:space-between"><span class="badge" id="alignState">No model and scan loaded</span><button id="confirmAlign" type="button" disabled>Confirm alignment</button></div>
     <div class="row"><button id="pick">Pick matching points</button></div>
     <ol id="pairs" class="picks"></ol>
     <div class="row"><button id="solve" class="go" disabled>Line up from pairs</button><button id="clearPairs">Clear</button></div>
@@ -274,6 +275,16 @@ dl{margin:0;display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);g
       <label for="inspMinSup">Min support pts</label><input type="number" id="inspMinSup" value="20" min="1" step="1">
     </div>
     <p class="note">Tolerances and minimum support are user-configurable; no universal industry acceptance standard is implied.</p>
+    <details id="inspTolDet" style="border-top:0"><summary style="font-size:15px;padding:4px 0">Measurement tolerances (optional overrides)</summary><div class="body" style="padding-bottom:6px">
+      <p class="note">Blank fields inherit the default tolerance above. Existing projects without overrides keep the single default tolerance.</p>
+      <div class="f">
+        <label for="inspTolSurface">Surface deviation</label><input type="text" id="inspTolSurface" placeholder="Same as tolerance" spellcheck="false" autocomplete="off">
+        <label for="inspTolElevation">Beam elevation</label><input type="text" id="inspTolElevation" placeholder="Same as tolerance" spellcheck="false" autocomplete="off">
+        <label for="inspTolPlumbness">Column plumbness</label><input type="text" id="inspTolPlumbness" placeholder="Same as tolerance" spellcheck="false" autocomplete="off">
+        <label for="inspTolDisplacement">Directional displacement</label><input type="text" id="inspTolDisplacement" placeholder="Same as tolerance" spellcheck="false" autocomplete="off">
+      </div>
+    </div></details>
+    <div class="row" style="justify-content:space-between"><span class="badge" id="inspAlignState">No model and scan loaded</span></div>
     <div class="row"><button id="inspRun" class="go" disabled>Run inspection</button><button id="inspCancel" hidden>Cancel</button></div>
     <progress id="inspProg" max="1" value="0" hidden></progress>
     <p class="note" id="inspStatus" role="status">Open a model and a scan to inspect steel members.</p>
@@ -466,7 +477,26 @@ async function ifcProps(id) {
   postMessage({ t: 'props', id, rows: rows.filter(r => r[1] !== '').slice(0, 80) });
 }
 
-/* ---------- Point sink: thins at random, keeps a double-precision origin ---------- */
+/* ---------- Deterministic sampling PRNG (seeded, explicit version) ---------- */
+const IMPORT_SAMPLING_ALGORITHM_VERSION = '1.0.0';
+const DEFAULT_IMPORT_SEED = 1337;
+function importSeedFor(baseSeed, index = 0) {
+  let h = ((baseSeed >>> 0) ^ Math.imul((index + 1) >>> 0, 0x9e3779b1)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16;
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function rand() {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), 1 | t);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- Point sink: thins deterministically, keeps a double-precision origin ---------- */
 class Sink {
   constructor(cap) { this.cap = 0; this.n = 0; this.o = null; this.rgb = false; this.int = false; this.maxC = 0; this.grow(Math.max(1000, Math.ceil(cap * 1.03))); }
   grow(c) { for (const [k, T, w] of [['p', Float32Array, 3], ['c', Float32Array, 3], ['i', Float32Array, 1]]) { const a = new T(c * w); if (this[k]) a.set(this[k]); this[k] = a; } this.cap = c; }
@@ -523,7 +553,7 @@ class Field {
   }
   drop(k) { this.q.copyWithin(0, k, this.n); this.n -= k; }
 }
-async function readE57(file, meta, ratio, sink, tick) {
+async function readE57(file, meta, ratio, sink, tick, rand) {
   const pf = new Paged(file, meta.pageSize);
   for (const s of meta.scans) {
     const fields = s.fields.map(f => new Field(f, s.count)), by = {};
@@ -545,7 +575,7 @@ async function readE57(file, meta, ratio, sink, tick) {
         for (const f of need) if (f.bits) c = Math.min(c, f.n);
         const val = (f, k) => f.bits ? f.q[k] : f.min * f.scale + f.offset;
         for (let k = 0; k < c; k++) {
-          if (ratio < 1 && Math.random() > ratio) continue;
+          if (ratio < 1 && rand() > ratio) continue;
           if (bad && val(bad, k)) continue;
           let x = val(X, k), y = val(Y, k), z = val(Z, k);
           if (sph) { const r = x, az = y, el = z; if (!r) continue; x = r * Math.cos(el) * Math.cos(az); y = r * Math.cos(el) * Math.sin(az); z = r * Math.sin(el); }
@@ -575,17 +605,17 @@ function lasPoint(d, o, h, sink) {
   if (c) sink.maxC = Math.max(sink.maxC, r, g, b);
   sink.add(d.getInt32(o, true) * h.s[0] + h.o[0], d.getInt32(o + 4, true) * h.s[1] + h.o[1], d.getInt32(o + 8, true) * h.s[2] + h.o[2], r, g, b, d.getUint16(o + 12, true));
 }
-async function readLas(file, ratio, sink, tick) {
+async function readLas(file, ratio, sink, tick, rand) {
   const h = await lasHeader(file), per = Math.floor(16e6 / h.len);
   sink.int = true; if (h.rgb) sink.rgb = true;
   for (let k = 0; k < h.count; k += per) {
     const at = h.at + k * h.len, n = Math.min(per, h.count - k), d = new DataView(await file.slice(at, at + n * h.len).arrayBuffer()), m = Math.floor(d.byteLength / h.len);
-    for (let j = 0; j < m; j++) if (ratio >= 1 || Math.random() < ratio) lasPoint(d, j * h.len, h, sink);
+    for (let j = 0; j < m; j++) if (ratio >= 1 || rand() < ratio) lasPoint(d, j * h.len, h, sink);
     tick(at + n * h.len);
     if (m < n) break;
   }
 }
-async function readLaz(file, ratio, sink, tick, wasm) {
+async function readLaz(file, ratio, sink, tick, wasm, rand) {
   if (file.size > 1.5e9) throw Error('LAZ files over 1.5 GB do not fit in the browser. Export it as LAS or E57, or split it.');
   const h = await lasHeader(file);
   importScripts(CDN + 'laz-perf@0.0.7/lib/worker/laz-perf.js');
@@ -598,7 +628,7 @@ async function readLaz(file, ratio, sink, tick, wasm) {
   let d = new DataView(L.HEAPU8.buffer);
   for (let k = 0; k < h.count; k++) {
     z.getPoint(pt);
-    if (ratio >= 1 || Math.random() < ratio) { if (d.buffer !== L.HEAPU8.buffer) d = new DataView(L.HEAPU8.buffer); lasPoint(d, pt, h, sink); }
+    if (ratio >= 1 || rand() < ratio) { if (d.buffer !== L.HEAPU8.buffer) d = new DataView(L.HEAPU8.buffer); lasPoint(d, pt, h, sink); }
     if (k % 200000 === 0) tick(k / h.count * file.size);
   }
 }
@@ -622,13 +652,13 @@ function columns(lines) {
   return finish(m);
   function finish(m) { m.cs = 1; if (m.r != null && data.every(r => r[m.r] <= 1 && r[m.g] <= 1 && r[m.b] <= 1) && data.some(r => r[m.r] % 1 || r[m.g] % 1)) m.cs = 255; return m; }
 }
-async function readText(file, budgetShare, sink, tick) {
+async function readText(file, budgetShare, sink, tick, rand) {
   const dec = new TextDecoder('latin1'), head = dec.decode(await file.slice(0, 200000).arrayBuffer()).split(/\r?\n/);
   if (file.size > 200000) head.pop();
   const sample = head.filter(l => l.trim()).slice(0, 2000), m = columns(sample), ratio = budgetShare / (file.size / (sample.reduce((s, l) => s + l.length + 1, 0) / sample.length));
   if (m.r != null) sink.rgb = true; if (m.i != null) sink.int = true;
   await eachLine(file, 0, l => {
-    if (ratio < 1 && Math.random() > ratio) return;
+    if (ratio < 1 && rand() > ratio) return;
     const c = cells(l); if (c.length < 3) return; // PTS count line
     sink.add(+c[m.x], +c[m.y], +c[m.z], m.r != null ? c[m.r] * m.cs : 200, m.r != null ? c[m.g] * m.cs : 200, m.r != null ? c[m.b] * m.cs : 200, m.i != null ? +c[m.i] || 0 : 0);
   }, tick);
@@ -658,24 +688,24 @@ async function plyHeader(file) {
   }
   return h;
 }
-async function readPly(file, ratio, sink, tick) {
+async function readPly(file, ratio, sink, tick, rand) {
   const h = await plyHeader(file), idx = (...n) => h.props.findIndex(p => n.includes(p.name));
   const c = [idx('x'), idx('y'), idx('z'), idx('red', 'r', 'diffuse_red'), idx('green', 'g', 'diffuse_green'), idx('blue', 'b', 'diffuse_blue'), idx('intensity', 'scalar_Intensity', 'scalar_intensity')];
   if (c[0] < 0 || c[1] < 0 || c[2] < 0) throw Error('This PLY has no X Y Z values.');
   const cs = c[3] < 0 ? 1 : /float|double/.test(h.props[c[3]].type) ? 255 : /16|short/.test(h.props[c[3]].type) ? 1 / 257 : 1;
   if (c[3] >= 0) sink.rgb = true; if (c[6] >= 0) sink.int = true;
   const put = v => sink.add(v(c[0]), v(c[1]), v(c[2]), c[3] < 0 ? 200 : v(c[3]) * cs, c[3] < 0 ? 200 : v(c[4]) * cs, c[3] < 0 ? 200 : v(c[5]) * cs, c[6] < 0 ? 0 : v(c[6]));
-  if (h.format === 'ascii') { let n = 0; return eachLine(file, h.at, l => { if (n++ >= h.count) return false; if (ratio < 1 && Math.random() > ratio) return; const w = cells(l); put(k => +w[k]); }, tick); }
+  if (h.format === 'ascii') { let n = 0; return eachLine(file, h.at, l => { if (n++ >= h.count) return false; if (ratio < 1 && rand() > ratio) return; const w = cells(l); put(k => +w[k]); }, tick); }
   const le = h.format === 'binary_little_endian', get = { char: 'getInt8', int8: 'getInt8', uchar: 'getUint8', uint8: 'getUint8', short: 'getInt16', int16: 'getInt16', ushort: 'getUint16', uint16: 'getUint16', int: 'getInt32', int32: 'getInt32', uint: 'getUint32', uint32: 'getUint32', float: 'getFloat32', float32: 'getFloat32', double: 'getFloat64', float64: 'getFloat64' }, per = Math.floor(16e6 / h.len);
   for (let k = 0; k < h.count; k += per) {
     const at = h.at + k * h.len, d = new DataView(await file.slice(at, at + Math.min(per, h.count - k) * h.len).arrayBuffer()), n = Math.floor(d.byteLength / h.len);
-    for (let j = 0; j < n; j++) if (ratio >= 1 || Math.random() < ratio) put(i => { const p = h.props[i]; return d[get[p.type]](j * h.len + p.off, le); });
+    for (let j = 0; j < n; j++) if (ratio >= 1 || rand() < ratio) put(i => { const p = h.props[i]; return d[get[p.type]](j * h.len + p.off, le); });
     tick(at + n * h.len);
   }
 }
 
-/* ---------- Pack: shuffle, then sort into tiles, so any prefix of a tile is a fair thinning ---------- */
-function pack(sink, extra) {
+/* ---------- Pack: seeded shuffle, then sort into tiles, so any prefix of a tile is a fair thinning ---------- */
+function pack(sink, extra, seed = DEFAULT_IMPORT_SEED) {
   const n = sink.n, p = sink.p;
   if (!n) throw Error('No points found in the scan.');
   progress(0.95, 'Sorting ' + n.toLocaleString() + ' points');
@@ -686,7 +716,8 @@ function pack(sink, extra) {
   for (let k = 0; k < n; k++) { let t = 0; for (let a = 2; a >= 0; a--) t = t * dim[a] + Math.min(dim[a] - 1, Math.max(0, Math.floor((p[k * 3 + a] - lo[a]) / cell))); tile[k] = t; count[t + 1]++; }
   for (let t = 1; t < count.length; t++) count[t] += count[t - 1];
   const order = new Uint32Array(n); for (let k = 0; k < n; k++) order[k] = k;
-  for (let k = n - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)), t = order[k]; order[k] = order[j]; order[j] = t; }
+  const shuffleRand = mulberry32(importSeedFor(seed, 0x51ed));
+  for (let k = n - 1; k > 0; k--) { const j = Math.floor(shuffleRand() * (k + 1)), t = order[k]; order[k] = order[j]; order[j] = t; }
   let i0 = 0, i1 = 1;
   if (sink.int) { const s = []; for (let k = 0; k < n; k += step) s.push(sink.i[k]); s.sort((a, b) => a - b); i0 = s[Math.floor(s.length * 0.02)]; i1 = s[Math.floor(s.length * 0.98)]; if (i1 <= i0) i1 = i0 + 1; }
   const cs = sink.maxC > 255 ? 1 / 257 : 1, pos = new Float32Array(n * 3), col = new Uint8Array(n * 4), at = count.slice(), byte = v => v < 0 ? 0 : v > 255 ? 255 : v;
@@ -694,28 +725,38 @@ function pack(sink, extra) {
   const tiles = []; for (let t = 0; t + 1 < count.length; t++) if (count[t + 1] > count[t]) tiles.push([count[t], count[t + 1] - count[t]]);
   postMessage({ t: 'cloud', pos, col, tiles, lo, hi, origin: sink.o, rgb: sink.rgb, int: sink.int, n, ...extra }, [pos.buffer, col.buffer]);
 }
-async function loadCloud(items, budget, wasm) {
+async function loadCloud(items, budget, wasm, seed = DEFAULT_IMPORT_SEED) {
   const ext = f => f.name.split('.').pop().toLowerCase(), bytes = items.reduce((s, i) => s + i.file.size, 0); let before = 0, total = 0, last = 0;
   for (const it of items) { const e = ext(it.file); it.count = it.e57 ? it.e57.scans.reduce((s, c) => s + c.count, 0) : e === 'las' || e === 'laz' ? (await lasHeader(it.file)).count : e === 'ply' ? (await plyHeader(it.file)).count : 0; total += it.count; }
   const sink = new Sink(Math.min(budget, total || bytes / 20));
-  for (const it of items) {
-    const f = it.file, e = ext(f), ratio = budget / (total * bytes / Math.max(1, items.reduce((s, i) => s + (i.count ? i.file.size : 0), 0)) || 1);
+  for (let fi = 0; fi < items.length; fi++) {
+    const it = items[fi], f = it.file, e = ext(f), ratio = budget / (total * bytes / Math.max(1, items.reduce((s, i) => s + (i.count ? i.file.size : 0), 0)) || 1);
+    const rand = mulberry32(importSeedFor(seed, fi));
     const tick = at => { const v = (before + Math.min(at, f.size)) / bytes; if (v - last > 0.004) { last = v; progress(v * 0.94, 'Reading scan, ' + sink.n.toLocaleString() + ' points kept'); } };
-    if (it.e57) await readE57(f, it.e57, ratio, sink, tick);
-    else if (e === 'las') await readLas(f, ratio, sink, tick);
-    else if (e === 'laz') await readLaz(f, ratio, sink, tick, wasm);
-    else if (e === 'ply') await readPly(f, ratio, sink, tick);
-    else await readText(f, budget * f.size / bytes, sink, tick);
+    if (it.e57) await readE57(f, it.e57, ratio, sink, tick, rand);
+    else if (e === 'las') await readLas(f, ratio, sink, tick, rand);
+    else if (e === 'laz') await readLaz(f, ratio, sink, tick, wasm, rand);
+    else if (e === 'ply') await readPly(f, ratio, sink, tick, rand);
+    else await readText(f, budget * f.size / bytes, sink, tick, rand);
     before += f.size;
   }
-  pack(sink, { total });
+  const sampling = {
+    algorithmVersion: IMPORT_SAMPLING_ALGORITHM_VERSION,
+    seed: seed >>> 0,
+    importPointBudget: budget,
+    retainedPointCount: sink.n,
+    totalPointCount: total,
+    pointThinning: 'seeded-per-point',
+    tileShuffle: 'seeded-fisher-yates'
+  };
+  pack(sink, { total, sampling }, seed);
 }
 onmessage = async ({ data: d }) => {
   try {
     if (d.t === 'ifc') await loadIfc(d.file, d.wasm);
     if (d.t === 'props') await ifcProps(d.id);
-    if (d.t === 'cloud') await loadCloud(d.items, d.budget, d.wasm);
-    if (d.t === 'pack') { const s = new Sink(1000); s.p = d.p; s.c = d.c; s.i = d.i; s.n = d.p.length / 3; s.o = d.o; s.rgb = s.int = true; pack(s, { total: s.n }); }
+    if (d.t === 'cloud') await loadCloud(d.items, d.budget, d.wasm, d.seed ?? DEFAULT_IMPORT_SEED);
+    if (d.t === 'pack') { const s = new Sink(1000); s.p = d.p; s.c = d.c; s.i = d.i; s.n = d.p.length / 3; s.o = d.o; s.rgb = s.int = true; const seed = d.seed ?? DEFAULT_IMPORT_SEED; pack(s, { total: s.n, sampling: { algorithmVersion: IMPORT_SAMPLING_ALGORITHM_VERSION, seed: seed >>> 0, importPointBudget: null, retainedPointCount: s.n, totalPointCount: s.n, pointThinning: 'none-synthetic', tileShuffle: 'seeded-fisher-yates' } }, seed); }
   } catch (e) { postMessage({ t: 'error', msg: e && e.message ? e.message : String(e) }); }
 };
 </script>
@@ -784,9 +825,16 @@ const ptMat = new THREE.ShaderMaterial({
 });
 
 /* ---------- State ---------- */
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const CHANGELOG = [{
   version: VERSION, date: '2026-12-30', changes: [
+    'Added measurement-specific inspection tolerance criteria (surface deviation, beam elevation, column plumbness and directional displacement) with per-criterion evidence availability, measured values, verdicts and UI/CSV/JSON exposure, preventing false compliant verdicts and cross-sign cancellation.',
+    'Hardened inspection alignment integrity: inspection and exports are blocked during unaccepted previews or unconfirmed initial alignment, alignment matrix/method/committed state are snapshotted, stale worker results are rejected, preview/initial/accepted states are shown explicitly, and the built-in synthetic sample remains usable via its own accepted demo state.',
+    'Made scan import and inspection sampling reproducible with seeded deterministic thinning and tile shuffling, recording sampling seed, algorithm version, import/inspection budgets and retained point counts; fixed isolation and visibility scope handling and added input/export validation.',
+    'Documented tangential-deviation, thin-section opposite-face, partial-observability and rotated-column plumbness limitations and exposed rotated-column plumbness uncertainty/confidence.'
+  ]
+}, {
+  version: '1.7.0', date: '2026-12-30', changes: [
     'Added a structural inspection engine (inspection-engine.mjs + background worker) that measures per-member signed deviations, beam elevation and column plumbness along reliable model surface normals without realigning or modifying geometry.',
     'Added independent model-to-scan coverage analysis and member classifications: within tolerance, outside tolerance, insufficient coverage, unobserved, potentially missing, ambiguous correspondence and not inspected.',
     'Added a dedicated Structural inspection panel with searchable/sortable member results, configurable tolerances in decimal feet/fractional inches/millimetres, coverage and confidence indicators, signed-deviation colour legend, click-to-focus, member isolation and steel/point-cloud colourisation.',
@@ -837,12 +885,18 @@ const found = { picks: [], preview: null, result: null, baseT: null, accepted: f
 const autoFound = { running: false, worker: null, result: null, selected: 0, preview: null, baseT: null, lockedPairs: [], typeOverrides: null, runId: 0 };
 const cadState = { unit: 'ft', precision: 4, correspondence: defaultCorrespondence(), checkPointE57Meters: null, lastVerify: null, committedReport: null, previewReport: null };
 const INSPECTION_MAX_POINTS = 750000;
+const SAMPLING_SEED = 1337;
 const defaultInspSettings = defaultInspectionSettings();
 const inspection = {
   running: false, worker: null, runId: 0, result: null, staleMessage: '', savedSummary: null,
+  settingsValid: true, settingsError: null, activeRun: null,
   settings: {
     unit: 'in',
     toleranceMeters: 0.5 * IN,
+    surfaceToleranceMeters: null,
+    elevationToleranceMeters: null,
+    plumbnessToleranceMeters: null,
+    displacementToleranceMeters: null,
     minCoverage: defaultInspSettings.minCoverage,
     minSupportPoints: defaultInspSettings.minSupportPoints,
     minSupportCells: defaultInspSettings.minSupportCells
@@ -856,6 +910,59 @@ const hidden = new Set(), touched = new Set();
 const UNITS = [['m', 'Meters', 1], ['ft', 'Feet', 0.3048], ['usft', 'US survey feet', 1200 / 3937], ['in', 'Inches', IN], ['mm', 'Millimeters', 0.001]];
 for (const s of [$('unitM'), $('unitC')]) for (const [v, t] of UNITS) s.append(el('option', t, { value: v }));
 const unit = v => UNITS.find(u => u[0] === v)[2];
+const activeAlignmentPreview = () => {
+  if (!C) return null;
+  if (rotDrag) return { type: 'rotate', label: 'Interactive rotate preview', T: C.T };
+  if (autoFound.preview) return { type: 'auto-foundation', label: `Auto-align candidate #${autoFound.preview.cand?.rank ?? ''}`, T: autoFound.preview.T };
+  if (found.preview) return { type: 'foundation', label: 'Guided foundation preview', T: found.preview.T };
+  return null;
+};
+function getAlignmentState() {
+  if (!M || !C) return { state: 'none', label: 'No model and scan loaded', committed: false, method: alignMethod, preview: null, matrix: null, committedMatrix: null, updatedAt: alignUpdatedAt, sample: false };
+  const preview = activeAlignmentPreview();
+  const sample = Boolean(M.sample && C.sample);
+  const committed = Boolean(alignCommitted || (sample && alignMethod === 'sample'));
+  const state = preview ? 'preview' : committed ? 'accepted' : 'initial';
+  const label = preview ? `Preview: ${preview.label}` : state === 'accepted' ? (sample ? 'Accepted alignment (built-in synthetic demo)' : 'Accepted/committed alignment') : 'Initial alignment (not confirmed)';
+  return {
+    state, label, committed, method: alignMethod, preview: preview ? { type: preview.type, label: preview.label } : null,
+    matrix: (preview ? preview.T : C.T).elements.slice(), committedMatrix: C.T.elements.slice(),
+    updatedAt: alignUpdatedAt, sample
+  };
+}
+function canRunInspectionNow() {
+  if (!M || !C) return { ok: false, reason: 'Open a model and a scan first.' };
+  const preview = activeAlignmentPreview();
+  if (preview) return { ok: false, reason: `Accept or cancel the ${preview.label.toLowerCase()} before running inspection.` };
+  const aligned = getAlignmentState();
+  if (aligned.state !== 'accepted') return { ok: false, reason: 'Commit or confirm the alignment before running inspection.' };
+  if (!inspection.settingsValid) return { ok: false, reason: inspection.settingsError || 'Inspection settings are invalid.' };
+  return { ok: true, reason: null };
+}
+function updateAlignmentStateUI() {
+  const s = getAlignmentState();
+  const badge = $('alignState'), inspBadge = $('inspAlignState');
+  if (badge) {
+    badge.textContent = s.label;
+    badge.className = 'badge ' + (s.state === 'preview' ? 'medium' : s.state === 'accepted' ? 'high' : 'low');
+  }
+  if (inspBadge) {
+    inspBadge.textContent = s.label;
+    inspBadge.className = 'badge ' + (s.state === 'preview' ? 'medium' : s.state === 'accepted' ? 'high' : 'low');
+  }
+  const cb = $('confirmAlign');
+  if (cb) { cb.disabled = !(M && C) || s.state !== 'initial' || Boolean(s.preview); }
+}
+function confirmAlignment() {
+  if (!M || !C || activeAlignmentPreview() || getAlignmentState().state === 'accepted') return false;
+  alignMethod = 'confirmed';
+  alignCommitted = true;
+  alignUpdatedAt = new Date().toISOString();
+  invalidateInspection('alignment confirmation changed');
+  updateAlignmentStateUI();
+  buttons();
+  return true;
+}
 const tip = t => { $('tip').textContent = t; };
 const TIPS = { orbit: 'Drag to orbit, right-drag to pan, scroll to zoom. Double-click to orbit around a point.', walk: 'Drag to look. W A S D to move, Q and E for down and up, Shift to run, scroll to change speed.', measure: 'Click two points on the steel or the scan.', hide: 'Click a steel part to hide it. Esc leaves hide mode; Show all brings parts back.', rotate: 'Drag left or right to turn the scan around its centre. Hold Shift for fine turns. Esc leaves rotate mode.', found: 'Foundation alignment: pick the scan first, then the model face, for X, Y and Z. Esc leaves the mode.', cadcheck: 'CAD verification: click a recognizable point on the point cloud (such as a column base or wall corner). Esc cancels.' };
 
@@ -962,11 +1069,20 @@ function applyHidden(m) {
   rebuildEdges(m);
 }
 function hideElement(hit) {
+  if (inspection.isolatedId) clearInspectionIsolation(true);
   const id = elementAt(hit.object, hit.face.a)[0]; if (hidden.has(id)) return;
   hidden.add(id); touched.add(hit.object); if (chosen?.id === id) select(null);
   applyHidden(hit.object); clearDev(); hideUI(); updateConcreteUI(); invalidateInspection('hidden steel parts changed'); tip(`Hidden. ${hidden.size} hidden. Press Esc to leave hide mode or use Show all.`); redraw();
 }
-function showAll() { if (!hidden.size) return; hidden.clear(); for (const m of touched) applyHidden(m); touched.clear(); clearDev(); inspection.isolatedId = null; inspection.isoPrevHidden = null; const ib = $('inspClearIso'); if (ib) ib.hidden = true; hideUI(); updateConcreteUI(); invalidateInspection('hidden steel parts changed'); tip(TIPS[tool]); redraw(); }
+function showAll() {
+  const hadIsolation = Boolean(inspection.isolatedId);
+  if (hadIsolation) clearInspectionIsolation(false);
+  if (!hidden.size) { if (hadIsolation) { hideUI(); redraw(); } return; }
+  hidden.clear();
+  if (hadIsolation || !M) { for (const m of M ? M.classes : []) applyHidden(m); touched.clear(); }
+  else { for (const m of touched) applyHidden(m); touched.clear(); }
+  clearDev(); inspection.isolatedId = null; inspection.isoPrevHidden = null; const ib = $('inspClearIso'); if (ib) ib.hidden = true; hideUI(); updateConcreteUI(); invalidateInspection('hidden steel parts changed'); tip(TIPS[tool]); redraw();
+}
 function elementAt(mesh, vertex) { const r = mesh.userData.ranges; let a = 0, b = r.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r[m][1] <= vertex) a = m; else b = m - 1; } return [r[a][0], r[a][1], a + 1 < r.length ? r[a + 1][1] : Infinity]; }
 let chosen = null;
 function select(hit) {
@@ -1004,7 +1120,7 @@ function cloudInfo() {
 function applyT() {
   const k = unit($('unitC').value), T = autoFound.preview?.T || found.preview?.T || C.T;
   cloud.matrix.copy(T).multiply(new THREE.Matrix4().makeScale(k, k, k)); cloud.matrixWorldNeedsUpdate = true; cloud.updateMatrixWorld(true);
-  const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); invalidateInspection('the alignment or scan units changed'); sectionUI(); updateCadPlacementUI(); drawCadMarkers(); redraw();
+  const b = fullBox(); ptMat.uniforms.zlo.value = b.min.z; ptMat.uniforms.zhi.value = Math.max(b.min.z + 0.1, b.max.z); clearDev(); invalidateInspection('the alignment or scan units changed'); sectionUI(); updateCadPlacementUI(); drawCadMarkers(); updateAlignmentStateUI(); redraw();
 }
 const key = () => M && C ? `scanflow:${M.name}:${M.size}|${C.name}:${C.size}` : null;
 const worldT = (TLocal = null) => { const k = unit($('unitC').value); return new THREE.Matrix4().fromArray(localToWorldMatrix((TLocal || C.T).elements, M.origin, C.origin, k)); };
@@ -1019,7 +1135,7 @@ function move(T, keep = true) {
     alignCommitted = true;
     alignUpdatedAt = new Date().toISOString();
   }
-  C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI(); drawAutoFound(); updateAutoUI();
+  C.T.copy(T); applyT(); remember(); drawFound(); updateFoundUI(); drawAutoFound(); updateAutoUI(); updateAlignmentStateUI();
 }
 function centerT() { const k = unit($('unitC').value), c = V((C.lo[0] + C.hi[0]) / 2, (C.lo[1] + C.hi[1]) / 2, C.lo[2]).multiplyScalar(k), m = M.box.getCenter(V()); return new THREE.Matrix4().makeTranslation(m.x - c.x, m.y - c.y, M.box.min.z - c.z); }
 function place() {
@@ -1030,14 +1146,16 @@ function place() {
   alignMethod = 'initial'; alignCommitted = false; alignUpdatedAt = null;
   C.T.copy(fromWorld(new THREE.Matrix4().elements)); applyT();
   const a = M.box, b = boxC(), i = a.clone().intersect(b);
-  if (C.sample) return;
+  if (C.sample) { alignMethod = 'sample'; alignCommitted = true; alignUpdatedAt = new Date().toISOString(); updateAlignmentStateUI(); buttons(); return; }
   const foot = x => { const s = x.getSize(V()); return x.isEmpty() ? 0 : s.x * s.y; };
-  if (!i.isEmpty() && foot(i) > 0.25 * Math.min(foot(a), foot(b))) fit('Both files share the same coordinates, so the scan stayed where the file put it.');
+  if (!i.isEmpty() && foot(i) > 0.25 * Math.min(foot(a), foot(b))) fit('Both files share the same coordinates, so the scan stayed where the file put it. Confirm the alignment before running inspection.');
   else { alignMethod = 'auto-centered'; C.T.copy(centerT()); applyT(); fit('The files use different coordinates, so the scan was centered on the steel. Pick matching points to line it up.'); }
+  updateAlignmentStateUI();
+  buttons();
 }
 let firstView = true;
-function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); updateProjectUI(); updateCadPlacementUI(); checkPendingProjectRestore(); view('iso'); redraw(); }
-function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; for (const id of ['cadCopyX', 'cadCopyY', 'cadCopyZ', 'cadCopyRot', 'cadCopyAll', 'cadExportCsv', 'cadExportJson', 'cadCopyQuat', 'cadCopyMat', 'cadOffApply', 'cadOffReset', 'cadPickPt', 'cadVerifyRun']) $(id).disabled = !both; $('cadClearPt').disabled = !both || !cadState.checkPointE57Meters; $('cadPickPt').setAttribute('aria-pressed', tool === 'cadcheck'); $('cadPickPt').textContent = tool === 'cadcheck' ? 'Cancel pick' : 'Pick check point on scan'; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; $('inspRun').disabled = !both || inspection.running; $('inspRun').textContent = inspection.running ? 'Running…' : 'Run inspection'; $('inspCancel').hidden = !inspection.running; $('inspExportCsv').disabled = !inspection.result; $('inspExportJson').disabled = !inspection.result; }
+function afterLoad() { place(); sectionUI(true); updateConcreteUI(); updateFoundUI(); updateAutoUI(); if (M && C) readManual(); updateProjectUI(); updateCadPlacementUI(); updateAlignmentStateUI(); checkPendingProjectRestore(); view('iso'); redraw(); }
+function buttons() { const both = !!(M && C) && !busy && !autoFound.running; $('solveF').disabled = !both || !faces.length; for (const b of ['pick', 'faces', 'fine', 'center', 'saveA', 'loadA', 'runDev']) $(b).disabled = !both; for (const b of $('nudge').children) b.disabled = !both; $('solve').disabled = !both || pairs.length < ($('plumb').checked ? 2 : 3); { const need = ($('plumb').checked ? 2 : 3) - pairs.length; $('solve').textContent = both && need > 0 ? `Line up (${need} more pair${need > 1 ? 's' : ''})` : 'Line up from pairs'; } $('fndStart').disabled = !both || !!found.preview; $('fndStart').textContent = tool === 'found' ? 'Stop foundation picks' : found.picks.length && found.picks.length < 6 ? 'Continue foundation picks' : 'Start foundation picks'; $('fndBack').disabled = !both || !found.picks.length; $('fndReset').disabled = !both || (!found.picks.length && !found.preview); $('fndPreview').disabled = !both || found.picks.length < 6 || !!found.preview; $('fndPreview').hidden = !!found.preview; $('fndAccept').hidden = !found.preview; $('fndCancel').hidden = !found.preview; $('autoRun').disabled = !both; $('autoCancelRun').hidden = !autoFound.running; $('autoConcReset').disabled = !M || autoFound.running; $('rotNeg').disabled = $('rotPos').disabled = $('rotDeg').disabled = $('rotAxis').disabled = !both; $('manApply').disabled = $('manRead').disabled = !both; for (const id of ['manX', 'manY', 'manZ', 'manRot']) $(id).disabled = !both; for (const id of ['cadCopyX', 'cadCopyY', 'cadCopyZ', 'cadCopyRot', 'cadCopyAll', 'cadExportCsv', 'cadExportJson', 'cadCopyQuat', 'cadCopyMat', 'cadOffApply', 'cadOffReset', 'cadPickPt', 'cadVerifyRun']) $(id).disabled = !both; $('cadClearPt').disabled = !both || !cadState.checkPointE57Meters; $('cadPickPt').setAttribute('aria-pressed', tool === 'cadcheck'); $('cadPickPt').textContent = tool === 'cadcheck' ? 'Cancel pick' : 'Pick check point on scan'; $('clearM').disabled = !M || autoFound.running; $('clearC').disabled = !C || autoFound.running; const inspGate = canRunInspectionNow(); $('inspRun').disabled = !both || inspection.running || !inspGate.ok; $('inspRun').title = inspGate.ok ? '' : inspGate.reason; $('inspRun').textContent = inspection.running ? 'Running…' : 'Run inspection'; $('inspCancel').hidden = !inspection.running; const inspExportable = Boolean(inspection.result) && inspGate.ok && !inspection.staleMessage; $('inspExportCsv').disabled = !inspExportable; $('inspExportJson').disabled = !inspExportable; updateAlignmentStateUI(); }
 const fit = t => { $('fitNote').textContent = t; }, devText = t => { $('devNote').textContent = t; };
 
 /* ---------- Picking ---------- */
@@ -1310,6 +1428,7 @@ function previewFound() {
   }
   found.baseT = base; found.preview = { T: new THREE.Matrix4().fromArray(res.T), res }; found.result = res; found.accepted = false; found.msg = null;
   applyT();
+  inspSetStatus('Alignment preview active. Accept or cancel the preview before running inspection.', true);
   if (tool === 'found') setTool('orbit');
   drawFound(); foundVisibility(); updateFoundUI();
   tip('Preview shown. Use Accept alignment to keep it or Cancel preview to return the scan.');
@@ -1527,6 +1646,7 @@ function selectAutoCandidate(idx) {
   foundClearPreview();
   autoFound.preview = { T: new THREE.Matrix4().fromArray(cand.TLocal), cand };
   applyT();
+  inspSetStatus('Alignment preview active. Accept or cancel the preview before running inspection.', true);
   drawAutoFound();
   updateAutoUI();
   tip(`Previewing auto-alignment candidate #${cand.rank} of ${res.candidates.length} (${cand.confidence} confidence). Accept to commit or Cancel to restore.`);
@@ -1743,25 +1863,52 @@ function devSummary() { if (!C?.dev) return; const tol = +$('tol').value * IN; l
 const INSP_CLASS_ORDER = Object.fromEntries(CLASSIFICATIONS.map((c, i) => [c, i]));
 function inspSetStatus(msg, bad) { const s = $('inspStatus'); s.classList.toggle('err', Boolean(bad)); s.textContent = msg; }
 function inspProgress(f, msg) { const p = $('inspProg'); p.hidden = f == null; if (f != null) p.value = f; if (msg != null) inspSetStatus(msg); }
+const INSPECTION_TOLERANCE_INPUTS = [
+  ['surfaceToleranceMeters', 'inspTolSurface', 'Surface deviation'],
+  ['elevationToleranceMeters', 'inspTolElevation', 'Beam elevation'],
+  ['plumbnessToleranceMeters', 'inspTolPlumbness', 'Column plumbness'],
+  ['displacementToleranceMeters', 'inspTolDisplacement', 'Directional displacement']
+];
 function readInspectionSettings() {
   const unitName = $('inspUnit').value;
-  let toleranceMeters;
   try {
-    toleranceMeters = parseLengthToMeters($('inspTol').value, unitName);
+    const toleranceMeters = parseLengthToMeters($('inspTol').value, unitName);
     if (!(toleranceMeters > 0)) throw new Error('Tolerance must be greater than zero.');
+    const out = { unit: unitName, toleranceMeters };
+    for (const [key, id, label] of INSPECTION_TOLERANCE_INPUTS) {
+      const el = $(id), raw = el ? el.value.trim() : '';
+      if (!raw) { out[key] = null; continue; }
+      let v;
+      try { v = parseLengthToMeters(raw, unitName); } catch (e) { throw new Error(`${label} tolerance: ${e.message || 'invalid length.'}`); }
+      if (!(v > 0)) throw new Error(`${label} tolerance must be greater than zero.`);
+      out[key] = v;
+    }
+    const minCoverageRaw = Number($('inspMinCov').value);
+    if (!Number.isFinite(minCoverageRaw) || minCoverageRaw < 0 || minCoverageRaw > 100) throw new Error('Min coverage must be between 0 and 100.');
+    const minSupportRaw = Number($('inspMinSup').value);
+    if (!Number.isFinite(minSupportRaw) || minSupportRaw < 1) throw new Error('Min support points must be at least 1.');
+    out.minCoverage = Math.max(0, Math.min(1, minCoverageRaw / 100));
+    out.minSupportPoints = Math.max(1, Math.round(minSupportRaw));
+    out.minSupportCells = Math.max(1, Math.min(8, Math.round(out.minSupportPoints / 2)));
+    inspection.settingsValid = true;
+    inspection.settingsError = null;
+    return out;
   } catch (e) {
-    inspSetStatus(e.message || 'Enter a valid tolerance such as 1/2.', true);
+    const msg = e.message || 'Enter a valid tolerance such as 1/2.';
+    inspection.settingsValid = false;
+    inspection.settingsError = msg;
+    if ($('inspStatus')) inspSetStatus(msg, true);
     return null;
   }
-  const minCoverage = Math.max(0, Math.min(1, (Number($('inspMinCov').value) || 0) / 100));
-  const minSupportPoints = Math.max(1, Math.round(Number($('inspMinSup').value) || 20));
-  const minSupportCells = Math.max(1, Math.min(8, Math.round(minSupportPoints / 2)));
-  return { unit: unitName, toleranceMeters, minCoverage, minSupportPoints, minSupportCells };
 }
 function syncInspectionInputsFromSettings() {
   const st = inspection.settings;
   $('inspUnit').value = st.unit;
   $('inspTol').value = formatLengthForInput(st.toleranceMeters, st.unit);
+  for (const [key, id] of INSPECTION_TOLERANCE_INPUTS) {
+    const el = $(id);
+    if (el) el.value = Number.isFinite(st[key]) && st[key] > 0 ? formatLengthForInput(st[key], st.unit) : '';
+  }
   $('inspMinCov').value = String(Math.round(st.minCoverage * 100));
   $('inspMinSup').value = String(st.minSupportPoints);
 }
@@ -1920,6 +2067,7 @@ function invalidateInspection(reason) {
   const hadResult = Boolean(inspection.result);
   const wasRunning = inspection.running;
   inspection.runId++;
+  inspection.activeRun = null;
   if (inspection.worker) { inspection.worker.terminate(); inspection.worker = null; }
   if (inspection.isolatedId) clearInspectionIsolation(true);
   if (hadResult) {
@@ -1983,11 +2131,14 @@ function collectInspectionScanPoints(maxPoints) {
   }
   return { positions, sourceIndices, sampled: true, analyzed: total };
 }
-function buildInspectionInput() {
+function inspectionScopeHidden() {
+  return inspection.isolatedId && inspection.isoPrevHidden ? new Set(inspection.isoPrevHidden) : new Set(hidden);
+}
+function buildInspectionInput(alignmentSnapshot = null) {
   if (!M || !C) return null;
   const modelScale = M.unit ? unit(M.unit) : 1;
   const classes = (M.base?.classes || []).map(c => ({ name: c.name, pos: c.pos, nor: c.nor || null, idx: c.idx, ranges: c.ranges }));
-  const excluded = new Set(hidden);
+  const excluded = inspectionScopeHidden();
   if (M.base?.classes && M.classes) {
     M.base.classes.forEach((c, i) => {
       const mesh = M.classes[i];
@@ -2002,6 +2153,7 @@ function buildInspectionInput() {
     size: Number.isFinite(src?.size) ? src.size : null,
     sample: Boolean(src?.sample)
   });
+  const transform = alignmentSnapshot?.matrix ? alignmentSnapshot.matrix.slice() : C.T.elements.slice();
   return {
     model: {
       name: M.name, units: M.unit || 'm', origin: M.origin ? M.origin.slice() : [0, 0, 0],
@@ -2012,14 +2164,19 @@ function buildInspectionInput() {
       unitScale: unit($('unitC').value),
       pointCount: C.n, totalPoints: C.total ?? C.n,
       fingerprint: fp(C), positions: scan.positions, sourceIndices: scan.sourceIndices,
-      transform: C.T.elements.slice()
+      sampling: C.sampling || null,
+      transform
     },
-    excludedIds: [...excluded]
+    alignment: alignmentSnapshot ? {
+      method: alignmentSnapshot.method, committed: alignmentSnapshot.committed, state: alignmentSnapshot.state,
+      updatedAt: alignmentSnapshot.updatedAt, snapshotAt: alignmentSnapshot.snapshotAt
+    } : null,
+    excludedIds: [...excluded].map(id => Number.isFinite(+id) ? +id : id)
   };
 }
 function inspectionRunOptions() {
   const st = inspection.settings;
-  return {
+  const options = {
     toleranceMeters: st.toleranceMeters,
     minCoverage: st.minCoverage,
     minSupportPoints: st.minSupportPoints,
@@ -2035,20 +2192,100 @@ function inspectionRunOptions() {
     sampleSeed: defaultInspSettings.sampleSeed,
     includePointResults: true
   };
+  for (const [key] of INSPECTION_TOLERANCE_INPUTS) if (Number.isFinite(st[key]) && st[key] > 0) options[key] = st[key];
+  return options;
+}
+function effectiveInspectionTolerance(key) {
+  const st = inspection.settings;
+  const v = st[key];
+  return Number.isFinite(v) && v > 0 ? v : st.toleranceMeters;
+}
+function snapshotAlignmentForInspection() {
+  const s = getAlignmentState();
+  return {
+    matrix: (s.committedMatrix || C.T.elements).slice(),
+    method: s.method,
+    committed: s.committed === true,
+    state: s.state,
+    sample: s.sample === true,
+    updatedAt: s.updatedAt || null,
+    snapshotAt: new Date().toISOString()
+  };
+}
+function inspectionScopeSnapshot() {
+  return {
+    modelRef: M, cloudRef: C, modelBase: M?.base || null, cloudN: C?.n ?? null,
+    modelUnit: M?.unit || null, scanUnit: $('unitC').value,
+    method: alignMethod, committed: Boolean(alignCommitted), updatedAt: alignUpdatedAt,
+    alignmentMatrix: C?.T?.elements.slice() || [],
+    hidden: [...inspectionScopeHidden()].map(String).sort(),
+    hiddenClasses: (M?.classes || []).map(m => m.visible !== false)
+  };
+}
+function inspectionScopeSnapshotStillCurrent(snap) {
+  if (!snap || M !== snap.modelRef || C !== snap.cloudRef) return false;
+  if (M?.base !== snap.modelBase || (C?.n ?? null) !== snap.cloudN) return false;
+  if ((M?.unit || null) !== snap.modelUnit || $('unitC').value !== snap.scanUnit) return false;
+  if (activeAlignmentPreview()) return false;
+  if (alignMethod !== snap.method || Boolean(alignCommitted) !== snap.committed || alignUpdatedAt !== snap.updatedAt) return false;
+  const m = C?.T?.elements || [];
+  if (m.length !== snap.alignmentMatrix.length || m.some((v, i) => v !== snap.alignmentMatrix[i])) return false;
+  const hs = [...inspectionScopeHidden()].map(String).sort();
+  if (hs.length !== snap.hidden.length || hs.some((v, i) => v !== snap.hidden[i])) return false;
+  const vis = (M?.classes || []).map(x => x.visible !== false);
+  if (vis.length !== snap.hiddenClasses.length || vis.some((v, i) => v !== snap.hiddenClasses[i])) return false;
+  return true;
+}
+function inspectionResultIsCurrent() {
+  const r = inspection.result;
+  if (!r) return { ok: false, reason: 'No inspection result to export.' };
+  if (r.status !== 'complete') return { ok: false, reason: `Inspection result status is "${r.status}".` };
+  if (!inspection.settingsValid) return { ok: false, reason: inspection.settingsError || 'Inspection settings are invalid.' };
+  const gate = canRunInspectionNow();
+  if (!gate.ok) return gate;
+  if (inspection.staleMessage) return { ok: false, reason: 'Inspection results are stale. Run inspection again.' };
+  const cfg = r.config || {}, st = inspection.settings;
+  const expected = {
+    toleranceMeters: st.toleranceMeters,
+    surfaceToleranceMeters: effectiveInspectionTolerance('surfaceToleranceMeters'),
+    elevationToleranceMeters: effectiveInspectionTolerance('elevationToleranceMeters'),
+    plumbnessToleranceMeters: effectiveInspectionTolerance('plumbnessToleranceMeters'),
+    displacementToleranceMeters: effectiveInspectionTolerance('displacementToleranceMeters'),
+    minCoverage: st.minCoverage, minSupportPoints: st.minSupportPoints, minSupportCells: st.minSupportCells,
+    maxAnalysisPoints: inspection.maxAnalysisPoints, sampleSeed: defaultInspSettings.sampleSeed
+  };
+  for (const [k, v] of Object.entries(expected)) {
+    if (!Number.isFinite(cfg[k]) || Math.abs(cfg[k] - v) > 1e-12) return { ok: false, reason: 'Inspection settings changed after this result was produced.' };
+  }
+  const s = getAlignmentState();
+  const rm = r.alignment?.matrix || [];
+  if (s.state !== 'accepted' || rm.length !== 16 || !s.matrix.every((v, i) => v === rm[i])) {
+    return { ok: false, reason: 'The current alignment does not match this inspection result.' };
+  }
+  if ((r.alignment?.method || null) !== s.method || Boolean(r.alignment?.committed) !== Boolean(s.committed)) {
+    return { ok: false, reason: 'The current alignment method or committed status does not match this inspection result.' };
+  }
+  return { ok: true, reason: null };
 }
 async function runInspectionNow() {
   if (!M || !C || inspection.running) return;
+  const gate = canRunInspectionNow();
+  if (!gate.ok) { inspSetStatus(gate.reason, true); buttons(); return; }
   const settings = readInspectionSettings();
-  if (!settings) return;
+  if (!settings) { buttons(); return; }
   inspection.settings = { ...inspection.settings, ...settings };
-  const input = buildInspectionInput();
-  if (!input) return;
+  if (inspection.isolatedId) clearInspectionIsolation(true);
   if (inspection.result) { restoreInspectionColorization(); restoreCloudInspectionColors(); }
+  const alignSnapshot = snapshotAlignmentForInspection();
+  const input = buildInspectionInput(alignSnapshot);
+  if (!input) return;
+  const scopeSnapshot = inspectionScopeSnapshot();
   inspection.result = null;
   inspection.savedSummary = null;
   inspection.staleMessage = '';
   inspection.running = true;
   const runId = ++inspection.runId;
+  inspection.activeRun = { runId, alignment: alignSnapshot, scope: scopeSnapshot };
   const options = inspectionRunOptions();
   $('inspCancel').hidden = false;
   inspProgress(0.01, 'Starting inspection…');
@@ -2058,6 +2295,7 @@ async function runInspectionNow() {
     if (runId !== inspection.runId) return;
     inspection.running = false;
     inspection.worker = null;
+    inspection.activeRun = null;
     $('inspCancel').hidden = true;
     if (!res || res.error) {
       inspProgress(null, res?.error || 'Inspection failed. Run inspection again.', true);
@@ -2071,7 +2309,24 @@ async function runInspectionNow() {
       buttons();
       return;
     }
-    res.alignment = { ...(res.alignment || {}), matrix: (res.alignment?.matrix || input.cloud.transform).slice(), method: alignMethod, committed: alignCommitted };
+    if (!inspectionScopeSnapshotStillCurrent(scopeSnapshot)) {
+      inspection.staleMessage = 'Inspection result was rejected because the alignment or geometry changed while inspection was running. Run inspection again.';
+      inspProgress(null, 'Inspection result rejected: alignment or geometry changed during processing.', true);
+      renderInspectionUI();
+      buttons();
+      return;
+    }
+    res.alignment = {
+      ...(res.alignment || {}),
+      matrix: alignSnapshot.matrix.slice(),
+      method: alignSnapshot.method,
+      committed: alignSnapshot.committed,
+      state: alignSnapshot.state,
+      sample: alignSnapshot.sample,
+      updatedAt: alignSnapshot.updatedAt,
+      snapshotAt: alignSnapshot.snapshotAt
+    };
+    res.stale = false;
     res.generatedAt = new Date().toISOString();
     inspection.result = res;
     inspection.staleMessage = '';
@@ -2110,6 +2365,7 @@ function cancelInspection() {
   inspection.runId++;
   if (inspection.worker) { inspection.worker.terminate(); inspection.worker = null; }
   inspection.running = false;
+  inspection.activeRun = null;
   $('inspCancel').hidden = true;
   inspection.staleMessage = 'Inspection canceled. No results were applied.';
   inspProgress(null, 'Inspection canceled.');
@@ -2118,7 +2374,7 @@ function cancelInspection() {
 }
 function inspectionProjectSettings() {
   const st = inspection.settings;
-  return {
+  const out = {
     unit: st.unit,
     toleranceMeters: st.toleranceMeters,
     minCoverage: st.minCoverage,
@@ -2138,6 +2394,8 @@ function inspectionProjectSettings() {
     maxAnalysisPoints: inspection.maxAnalysisPoints,
     sampleSeed: defaultInspSettings.sampleSeed
   };
+  for (const [key] of INSPECTION_TOLERANCE_INPUTS) if (Number.isFinite(st[key]) && st[key] > 0) out[key] = st[key];
+  return out;
 }
 function buildInspectionProjectPayload() {
   const summary = inspection.result
@@ -2149,13 +2407,17 @@ function restoreInspectionFromProject(si) {
   if (!si || typeof si !== 'object') return;
   const st = si.settings && typeof si.settings === 'object' ? si.settings : null;
   if (st) {
-    inspection.settings = {
+    const next = {
       unit: ['ft', 'in', 'mm'].includes(st.unit) ? st.unit : 'in',
       toleranceMeters: Number.isFinite(st.toleranceMeters) && st.toleranceMeters > 0 ? st.toleranceMeters : inspection.settings.toleranceMeters,
       minCoverage: Number.isFinite(st.minCoverage) ? Math.max(0, Math.min(1, st.minCoverage)) : inspection.settings.minCoverage,
       minSupportPoints: Number.isFinite(st.minSupportPoints) ? Math.max(1, Math.round(st.minSupportPoints)) : inspection.settings.minSupportPoints,
       minSupportCells: Number.isFinite(st.minSupportCells) ? Math.max(1, Math.round(st.minSupportCells)) : inspection.settings.minSupportCells
     };
+    for (const [key] of INSPECTION_TOLERANCE_INPUTS) next[key] = Number.isFinite(st[key]) && st[key] > 0 ? st[key] : null;
+    inspection.settings = next;
+    inspection.settingsValid = true;
+    inspection.settingsError = null;
     syncInspectionInputsFromSettings();
   }
   inspection.savedSummary = si.summary && typeof si.summary === 'object' ? si.summary : null;
@@ -2167,18 +2429,35 @@ function setInspectionSettingsForTest(next = {}) {
   const st = { ...inspection.settings };
   if (next.unit && ['ft', 'in', 'mm'].includes(next.unit)) st.unit = next.unit;
   if (Number.isFinite(next.toleranceMeters) && next.toleranceMeters > 0) st.toleranceMeters = next.toleranceMeters;
+  for (const [key] of INSPECTION_TOLERANCE_INPUTS) {
+    if (next[key] === null) st[key] = null;
+    else if (Number.isFinite(next[key]) && next[key] > 0) st[key] = next[key];
+  }
   if (Number.isFinite(next.minCoverage)) st.minCoverage = Math.max(0, Math.min(1, next.minCoverage));
   if (Number.isFinite(next.minSupportPoints)) st.minSupportPoints = Math.max(1, Math.round(next.minSupportPoints));
   inspection.settings = st;
+  inspection.settingsValid = true;
+  inspection.settingsError = null;
   syncInspectionInputsFromSettings();
   inspectSettingsChanged();
 }
 function inspectSettingsChanged() {
   const s = readInspectionSettings();
-  if (!s) { buttons(); return; }
+  if (!s) {
+    const msg = inspection.settingsError || 'Invalid inspection settings.';
+    if (inspection.result || inspection.running) invalidateInspection('inspection settings are invalid');
+    inspection.settingsValid = false;
+    inspection.settingsError = msg;
+    inspection.staleMessage = `Inspection settings are invalid: ${msg}`;
+    inspSetStatus(msg, true);
+    renderInspectionUI();
+    buttons();
+    return;
+  }
   const prev = JSON.stringify(inspection.settings);
   inspection.settings = { ...inspection.settings, ...s };
   if (prev !== JSON.stringify(inspection.settings)) invalidateInspection('inspection settings changed');
+  else if (inspection.staleMessage && /^Inspection settings are invalid/.test(inspection.staleMessage)) { inspection.staleMessage = ''; renderInspectionUI(); }
   renderInspectionUI();
   buttons();
 }
@@ -2236,7 +2515,18 @@ function renderInspectionList() {
     if (m.elevation?.available) parts.push(`elevation ${inspFormatLen(m.elevation.deltaZMeters)}`);
     if (m.plumbness?.available) parts.push(`plumb ${inspFormatLen(m.plumbness.extrapolatedTopOffsetMeters)}`);
     const stat = el('div', parts.join(' · '), { className: 'statline' });
-    row.append(meta, right, stat);
+    const critParts = [];
+    if (m.criteria) {
+      for (const [key, label] of [['surfaceDeviation', 'Surface'], ['beamElevation', 'Elevation'], ['columnPlumbness', 'Plumbness'], ['directionalDisplacement', 'Displacement']]) {
+        const c = m.criteria[key];
+        if (!c || c.verdict === 'not-applicable') continue;
+        if (c.verdict === 'unevaluated') critParts.push(`${label} ${c.available ? '' : 'unavailable '}unevaluated / tol ${inspFormatLen(c.toleranceMeters)}`);
+        else critParts.push(`${label} ${inspFormatLen(c.measuredMeters)} / tol ${inspFormatLen(c.toleranceMeters)} ${c.verdict}`);
+      }
+    }
+    const critLine = el('div', critParts.join(' · '), { className: 'statline criteria' });
+    critLine.dataset.criteria = m.criteria ? JSON.stringify(m.criteria.overall || {}) : '';
+    row.append(meta, right, stat, critLine);
     row.onclick = () => focusInspectionMemberById(m.id);
     frag.append(row);
   }
@@ -2256,7 +2546,10 @@ function renderInspectionUI() {
     $('inspList').replaceChildren();
     if (!inspection.running) {
       if (!M || !C) inspSetStatus('Open a model and a scan to inspect steel members.');
-      else if (!inspection.staleMessage) inspSetStatus('Ready to inspect the committed alignment. Results use per-member surface evidence.');
+      else if (!inspection.staleMessage) {
+        const gate = canRunInspectionNow();
+        inspSetStatus(gate.ok ? 'Ready to inspect the accepted alignment. Results use per-member surface evidence.' : gate.reason, !gate.ok);
+      }
     }
     buttons();
     return;
@@ -2282,8 +2575,12 @@ function renderInspectionUI() {
   add('Ambiguous / not inspected', `${counts['ambiguous-correspondence'] ?? 0} / ${counts['not-inspected'] ?? 0}`);
   if (mw.meanAbsMedianMeters != null) add('Mean |median deviation|', inspFormatLen(mw.meanAbsMedianMeters));
   if (mw.meanCoverage != null) add('Mean member coverage', `${Math.round(mw.meanCoverage * 100)}%`);
-  add('Tolerance', `${inspFormatLen(inspection.settings.toleranceMeters)} · min coverage ${Math.round(inspection.settings.minCoverage * 100)}%`);
-  add('Minimum support', `${inspection.settings.minSupportPoints} pts / ${inspection.settings.minSupportCells} cells`);
+  const cfg = res?.config || saved?.config || {};
+  add('Tolerance', `${inspFormatLen(Number.isFinite(cfg.toleranceMeters) ? cfg.toleranceMeters : inspection.settings.toleranceMeters)} · min coverage ${Math.round((Number.isFinite(cfg.minCoverage) ? cfg.minCoverage : inspection.settings.minCoverage) * 100)}%`);
+  if (Number.isFinite(cfg.surfaceToleranceMeters)) add('Measurement tolerances', `surface ${inspFormatLen(cfg.surfaceToleranceMeters)} · elevation ${inspFormatLen(cfg.elevationToleranceMeters)} · plumbness ${inspFormatLen(cfg.plumbnessToleranceMeters)} · displacement ${inspFormatLen(cfg.displacementToleranceMeters)}`);
+  add('Minimum support', `${cfg.minSupportPoints ?? inspection.settings.minSupportPoints} pts / ${cfg.minSupportCells ?? inspection.settings.minSupportCells} cells`);
+  if (data.alignment) add('Alignment snapshot', `${data.alignment.method || 'unknown'} · ${data.alignment.committed ? 'committed/accepted' : (data.alignment.state || 'uncommitted')}${data.alignment.snapshotAt ? ' · ' + data.alignment.snapshotAt : ''}`);
+  if (res?.sampling?.algorithmVersion) add('Sampling', `inspection seed ${res.sampling.seed} · budget ${res.sampling.inspectionPointBudget?.toLocaleString?.() ?? '?'} · import ${res.sampling.importAlgorithmVersion ? `${res.sampling.importAlgorithmVersion} seed ${res.sampling.importSeed}` : 'n/a'}`);
   $('inspSort').value = inspection.sortKey;
   $('inspSortDir').textContent = inspection.sortAsc ? 'Ascending' : 'Descending';
   $('inspSearch').value = inspection.search;
@@ -2377,6 +2674,9 @@ function startRotateDrag(e) {
   if (!M || !C) return;
   foundClearPreview(); autoFoundClearPreview();
   rotDrag = { id: e.pointerId, x: e.clientX, T: C.T.clone(), c: boxC().getCenter(V()), deg: 0, moved: false };
+  invalidateInspection('interactive rotation preview started');
+  inspSetStatus('Interactive rotation preview active. Release to keep or cancel before running inspection.', true);
+  updateAlignmentStateUI(); buttons();
   try { cv.setPointerCapture(e.pointerId); } catch {}
   cv.focus({ preventScroll: true });
   tip('Drag left or right to turn the scan. Release to keep it; Esc cancels.');
@@ -2400,7 +2700,7 @@ function finishRotateDrag(commit = true) {
   }
   history.push({ T: d.T, method: alignMethod, committed: alignCommitted, updatedAt: alignUpdatedAt });
   alignMethod = 'rotate'; alignCommitted = true; alignUpdatedAt = new Date().toISOString();
-  $('undo').disabled = false; remember(); drawPairs(); drawFound(); updateCadPlacementUI();
+  $('undo').disabled = false; remember(); drawPairs(); drawFound(); updateCadPlacementUI(); updateAlignmentStateUI(); buttons();
   fit(`Turned the scan ${d.deg > 0 ? '+' : ''}${d.deg.toFixed(2)}° around the vertical axis.`);
   tip(`${TIPS.rotate} Last turn: ${d.deg.toFixed(2)}°.`);
 }
@@ -2434,6 +2734,8 @@ function applyManual() {
 /* ---------- CAD Placement / Advance Steel readout, correspondence & export ---------- */
 const ALIGN_METHOD_LABELS = {
   initial: 'Initial (unaligned)',
+  sample: 'Built-in sample (synthetic)',
+  confirmed: 'Confirmed initial placement',
   'auto-centered': 'Auto-centered (unaligned)',
   manual: 'Manual placement',
   pairs: 'Point pairs',
@@ -2739,11 +3041,12 @@ function run(which, msg, onDone) {
 }
 const MODEL = /\.(ifc|glb|gltf|obj|stl)$/i, SCAN = /\.(e57|las|laz|ply|pts|xyz|txt|csv|asc)$/i;
 const HELP = [[/\.(rcp|rcs)$/i, 'C', 'Browsers cannot read ReCap RCP or RCS files. In ReCap, export the scan as E57.'], [/\.(dwg|dxf)$/i, 'M', 'Browsers cannot read DWG geometry from Advance Steel. Export the model as IFC2x3.'], [/\.(ifczip|zip)$/i, 'M', 'Unzip this first, then open the .ifc inside.'], [/\.(rvt|nwd|nwc|smlx|stp|step|kss|sdnf|sdn)$/i, 'M', 'This format is not supported. Export the model as IFC2x3.'], [/\.ptx$/i, 'C', 'PTX is not supported. Export the scan as E57 or PTS.']];
-async function openFiles(files) {
+async function openFiles(files, options = {}) {
   files = [...files]; const j = files.find(f => /\.json$/i.test(f.name));
   for (const f of files) { const h = HELP.find(h => h[0].test(f.name)); if (h) status(h[1], null, h[2], true); else if (!MODEL.test(f.name) && !SCAN.test(f.name) && f !== j) status('M', null, `${f.name} is not a model or scan format this page reads.`, true); }
   const m = files.find(f => MODEL.test(f.name)), c = files.filter(f => SCAN.test(f.name));
-  await Promise.all([m && openModel(m), c.length && openCloud(c)]);
+  const openOpts = options && typeof options === 'object' ? options : {};
+  await Promise.all([m && openModel(m), c.length && openCloud(c, null, openOpts)]);
   if (j) await openProjectOrAlignFile(j);
 }
 const fail = (w, e) => { console.error(e); status(w, null, e.message || String(e), true); };
@@ -2783,13 +3086,15 @@ async function e57Meta(f) {
   }
   if (!scans.length) throw Error('This E57 holds no point data.'); return { pageSize: page, scans };
 }
-async function openCloud(files, meta = null) {
+async function openCloud(files, meta = null, options = {}) {
   try {
     if (M?.sample) dropModel(); if (C?.sample) dropCloud(); status('C', 0.01, 'Opening ' + files[0].name); const items = [];
     for (const f of files) items.push({ file: f, e57: /\.e57$/i.test(f.name) ? await e57Meta(f) : null });
     const identity = meta?.identity || (files.length === 1 ? await computeFileIdentity(files[0]).catch(() => null) : null);
     const fullMeta = { source: meta?.source || { type: 'local' }, identity, cleanup: meta?.cleanup || null };
-    const [d, w] = await run('C', { t: 'cloud', items, budget: +$('budget').value, wasm: files.some(f => /\.laz$/i.test(f.name)) ? await engine('laz') : null }); w.terminate(); jobs.C = null;
+    const budget = Number.isFinite(options?.budget) && options.budget > 0 ? options.budget : +$('budget').value;
+    const seed = Number.isFinite(options?.seed) ? (options.seed >>> 0) : SAMPLING_SEED;
+    const [d, w] = await run('C', { t: 'cloud', items, budget, seed, wasm: files.some(f => /\.laz$/i.test(f.name)) ? await engine('laz') : null }); w.terminate(); jobs.C = null;
     setCloud(d, files.length > 1 ? `${files.length} scans` : files[0].name, files.reduce((s, f) => s + f.size, 0), 'm', fullMeta); status('C', null);
   } catch (e) { meta?.cleanup?.(); fail('C', e); }
 }
@@ -3377,9 +3682,17 @@ $('inspUnit').onchange = () => {
   const u = $('inspUnit').value;
   inspection.settings.unit = u;
   $('inspTol').value = formatLengthForInput(inspection.settings.toleranceMeters, u);
+  for (const [key, id] of INSPECTION_TOLERANCE_INPUTS) {
+    const el = $(id);
+    if (el) el.value = Number.isFinite(inspection.settings[key]) && inspection.settings[key] > 0 ? formatLengthForInput(inspection.settings[key], u) : '';
+  }
   renderInspectionUI();
 };
 $('inspTol').oninput = inspectSettingsChanged;
+$('inspTolSurface').oninput = inspectSettingsChanged;
+$('inspTolElevation').oninput = inspectSettingsChanged;
+$('inspTolPlumbness').oninput = inspectSettingsChanged;
+$('inspTolDisplacement').oninput = inspectSettingsChanged;
 $('inspMinCov').oninput = inspectSettingsChanged;
 $('inspMinSup').oninput = inspectSettingsChanged;
 $('inspRun').onclick = () => runInspectionNow();
@@ -3389,10 +3702,25 @@ $('inspSort').onchange = e => { inspection.sortKey = e.target.value; renderInspe
 $('inspSortDir').onclick = () => { inspection.sortAsc = !inspection.sortAsc; renderInspectionUI(); };
 $('inspColorMode').onchange = e => { inspection.colorMode = e.target.value; applyInspectionColorization(); renderInspectionUI(); };
 $('inspClearIso').onclick = () => { clearInspectionIsolation(true); renderInspectionList(); };
-$('inspExportCsv').onclick = () => { const r = inspection.result; if (!r) return; save(inspExportSlug() + '.csv', exportInspectionCsv(r), 'text/csv;charset=utf-8'); $('inspNote').textContent = `Exported ${inspExportSlug()}.csv.`; };
-$('inspExportJson').onclick = () => { const r = inspection.result; if (!r) return; save(inspExportSlug() + '.json', exportInspectionJson(r), 'application/json'); $('inspNote').textContent = `Exported ${inspExportSlug()}.json.`; };
+function guardedInspectionExport(kind) {
+  const r = inspection.result;
+  const gate = inspectionResultIsCurrent();
+  if (!r || !gate.ok) { inspSetStatus(gate.reason || 'No inspection result to export.', true); buttons(); return null; }
+  try {
+    const data = kind === 'csv' ? exportInspectionCsv(r) : exportInspectionJson(r);
+    save(inspExportSlug() + '.' + kind, data, kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/json');
+    $('inspNote').textContent = `Exported ${inspExportSlug()}.${kind}.`;
+    return data;
+  } catch (e) {
+    inspSetStatus(e.message || 'Could not export inspection results.', true);
+    return null;
+  }
+}
+$('inspExportCsv').onclick = () => guardedInspectionExport('csv');
+$('inspExportJson').onclick = () => guardedInspectionExport('json');
 function look() { const m = +$('mode').value; ptMat.uniforms.mode.value = m; ptMat.uniforms.size.value = ($('psize').value / 7) ** 1.6 * 0.02; ptMat.uniforms.tol.value = $('tol').value * IN; $('devBox').hidden = m !== 3; const o = $('opacity').value / 100; steelMat.opacity = o; steelMat.transparent = o < 1; steelMat.depthWrite = o > 0.6; edgeMat.opacity = Math.max(0.12, 0.55 * o); if (steelMat.vertexColors === $('primer').checked) { steelMat.vertexColors = !$('primer').checked; steelMat.color.set($('primer').checked ? 0x9c3a26 : 0xffffff); steelMat.needsUpdate = true; } if (m === 3) { if (C?.dev) devSummary(); else if (!busy) devText('Compares every scan point with the nearest steel surface.'); } redraw(); }
 for (const i of ['mode', 'psize', 'tol', 'opacity', 'primer']) $(i).oninput = look;
+$('confirmAlign').onclick = () => { if (confirmAlignment()) fit('Alignment confirmed for inspection. No transform was changed.'); };
 $('fndStart').onclick = () => { if (tool === 'found') return setTool('orbit'); if (found.picks.length === 6 && !found.preview) return previewFound(); setTool('found'); };
 $('fndBack').onclick = foundBack; $('fndReset').onclick = foundReset; $('fndPreview').onclick = previewFound; $('fndAccept').onclick = acceptFound; $('fndCancel').onclick = cancelFound; $('fndTilt').onchange = () => { if (found.preview) previewFound(); };
 $('autoRun').onclick = runAutoFound; $('autoCancelRun').onclick = stopAutoWorker;
@@ -3469,7 +3797,7 @@ async function sample() {
   const area = solids.map(([, x, y, z]) => 2 * (x * y + y * z + x * z)), P = [], K = [], G = [], q = V(), rnd = () => Math.random() - 0.5;
   solids.forEach(([m, x, y, z, col], s) => { const big = s >= solids.length - 2, N = Math.min(260000, Math.round(area[s] * (big ? 1100 : 2600))), f = [x * y, x * y, y * z, y * z, x * z, x * z], sum = f.reduce((a, b) => a + b); for (let k = 0; k < N; k++) { let r = Math.random() * sum, a = 0; while (r > f[a] && a < 5) r -= f[a++]; q.set(rnd() * x, rnd() * y, rnd() * z); const sg = a % 2 ? 0.5 : -0.5; if (a < 2) q.z = sg * z; else if (a < 4) q.x = sg * x; else q.y = sg * y; q.applyMatrix4(m); if (big && q.z < -0.01) continue; let l = 0.82 + 0.22 * Math.random() + 0.05 * Math.sin(q.x * 3) * Math.cos(q.y * 2.3); if (s === solids.length - 1 && ((q.z / (8 * IN)) % 1 < 0.06 || ((q.x / (16 * IN) + (Math.floor(q.z / (8 * IN)) % 2) / 2 + 20) % 1 < 0.03))) l *= 0.7; const e = 0.003; P.push(q.x + rnd() * e, q.y + rnd() * e, q.z + rnd() * e); K.push(col[0] * l, col[1] * l, col[2] * l); G.push(l * (col[0] + col[1] + col[2])); } });
   const classes = Object.entries(cls).map(([name, c]) => ({ name, pos: new Float32Array(c.p), nor: new Float32Array(c.n), col: new Uint8Array(c.c), idx: new Uint32Array(c.i), ranges: c.r }));
-  const [d, w] = await run('C', { t: 'pack', p: new Float32Array(P), c: new Float32Array(K), i: new Float32Array(G), o: [0, 0, 0] }); w.terminate(); jobs.C = null;
+  const [d, w] = await run('C', { t: 'pack', p: new Float32Array(P), c: new Float32Array(K), i: new Float32Array(G), o: [0, 0, 0], seed: SAMPLING_SEED }); w.terminate(); jobs.C = null;
   if (M || C || jobs.M) return status('C', null); // a real file got in first
   await setModel({ classes, elems, origin: [0, 0, 0] }, 'Sample frame (made up)', 1); M.sample = true; setCloud(d, 'Sample scan (made up)', 1, 'm'); C.sample = true; place(); status('C', null); fit('In this sample, beam B1 sits 1 1/2" low and column C6 leans 1". Color the scan by distance from steel to find them.');
 }
@@ -3482,7 +3810,7 @@ updateCadPlacementUI();
 syncInspectionInputsFromSettings();
 renderInspectionUI();
 sectionUI(true); buttons(); look(); setTool('orbit'); requestAnimationFrame(frame);
-window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, detectProvider, resolveShareUrl, probeRemoteFile, downloadCloudFile, createProjectManifest, parseProjectManifest, compareFileIdentity, openCloudDialog, exportProject, openProjectManifest, addAnnotation, get activeProject() { return activeProject; }, get measures() { return measures; }, get annotations() { return annotations; }, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, inspection, runInspection: runInspectionNow, cancelInspection, getInspectionReport: () => inspection.result, buildInspectionInput, invalidateInspection, focusInspectionMember: focusInspectionMemberById, isolateInspectionMember: isolateInspectionMemberById, setInspectionSettings: setInspectionSettingsForTest, renderInspectionUI, exportInspectionCsv: () => inspection.result ? exportInspectionCsv(inspection.result) : '', exportInspectionJson: () => inspection.result ? exportInspectionJson(inspection.result) : '', cadState, getCadPlacementReport, updateCadPlacementUI, applyCadCorrespondenceOffset, runCadKnownPointVerification, exportCadPlacementCsv, exportCadPlacementJson, composeCadWorldMatrix, decomposeWorldTransform, localToWorldMatrix, worldToLocalMatrix, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
+window.scanflow = { version: VERSION, look: (c, d, r) => { orbit.target.copy(c); cam.position.copy(c).addScaledVector(d, r); orbit.update(); draw(false); }, scanFace, fitPlane, solveFoundation, classifyConcreteElements, autoAlignFoundation, detectProvider, resolveShareUrl, probeRemoteFile, downloadCloudFile, createProjectManifest, parseProjectManifest, compareFileIdentity, openCloudDialog, exportProject, openProjectManifest, addAnnotation, get activeProject() { return activeProject; }, get measures() { return measures; }, get annotations() { return annotations; }, get faces() { return faces; }, get M() { return M; }, get C() { return C; }, get found() { return found; }, get autoFound() { return autoFound; }, inspection, runInspection: runInspectionNow, cancelInspection, getInspectionReport: () => inspection.result, buildInspectionInput, invalidateInspection, focusInspectionMember: focusInspectionMemberById, isolateInspectionMember: isolateInspectionMemberById, setInspectionSettings: setInspectionSettingsForTest, renderInspectionUI, exportInspectionCsv: () => { const r = inspection.result; if (!r) return ''; const gate = inspectionResultIsCurrent(); if (!gate.ok) throw new Error(gate.reason); return exportInspectionCsv(r); }, exportInspectionJson: () => { const r = inspection.result; if (!r) return ''; const gate = inspectionResultIsCurrent(); if (!gate.ok) throw new Error(gate.reason); return exportInspectionJson(r); }, getAlignmentState, confirmAlignment, canRunInspection: canRunInspectionNow, confirmAlignmentForTest: confirmAlignment, get effectiveInspectionSettings() { return { toleranceMeters: inspection.settings.toleranceMeters, surfaceToleranceMeters: effectiveInspectionTolerance('surfaceToleranceMeters'), elevationToleranceMeters: effectiveInspectionTolerance('elevationToleranceMeters'), plumbnessToleranceMeters: effectiveInspectionTolerance('plumbnessToleranceMeters'), displacementToleranceMeters: effectiveInspectionTolerance('displacementToleranceMeters') }; }, cadState, getCadPlacementReport, updateCadPlacementUI, applyCadCorrespondenceOffset, runCadKnownPointVerification, exportCadPlacementCsv, exportCadPlacementJson, composeCadWorldMatrix, decomposeWorldTransform, localToWorldMatrix, worldToLocalMatrix, openFiles, move, THREE, solvePairs, fineFit, runDev, view, setTool, draw, get pairs() { return pairs; }, get cam() { return cam; }, bins: () => C.dev, get hidden() { return hidden; }, hideElement, showAll, previewFound, acceptFound, cancelFound, foundBack, foundReset, foundRedo, foundClick, runAutoFound, selectAutoCandidate, acceptAutoFound, cancelAutoFound, clearAutoFound, toggleAutoLock, updateConcreteUI, rotateScan, applyManual, readManual };
 sample().catch(e => fail('C', e));
 </script>
 </body>

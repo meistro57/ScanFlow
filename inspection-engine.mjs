@@ -10,8 +10,16 @@
 // report so double-precision survey offsets can be audited.
 
 export const INSPECTION_SCHEMA = 'scanflow.inspection.v1';
-export const INSPECTION_ALGORITHM_VERSION = '1.0.0';
+export const INSPECTION_ALGORITHM_VERSION = '1.1.0';
+export const INSPECTION_SAMPLING_ALGORITHM_VERSION = '1.0.0';
 export const INSPECTION_IN = 0.0254;
+export const INSPECTION_TOLERANCE_KEYS = [
+  'toleranceMeters',
+  'surfaceToleranceMeters',
+  'elevationToleranceMeters',
+  'plumbnessToleranceMeters',
+  'displacementToleranceMeters'
+];
 
 export const CLASSIFICATIONS = [
   'within-tolerance',
@@ -73,7 +81,10 @@ export const INSPECTION_LIMITATIONS = [
   'Tolerances are user-configurable and no industry-wide acceptance standard is implied.',
   'Members are matched by IFC GUID, mark or fallback element identity; duplicate or missing metadata is disambiguated deterministically by element order.',
   'Adjacent concrete, slabs, decking or fireproofing within the association radius (6 in by default) can contribute scan points to nearby steel members such as base plates; review those members and adjust the association radius or tolerance where needed.',
-  'On thin open sections, large deviations deeper than the wall thickness can associate with the opposite face of a web or flange; per-member surface-normal displacement and plumbness can understate very large leans on such shapes.'
+  'On thin open sections, large deviations deeper than the wall thickness can associate with the opposite face of a web or flange; per-member surface-normal displacement and plumbness can understate very large leans on such shapes.',
+  'Surface deviations are measured only along the model face normal; tangential slip or offset along a face is not observable from planar surfaces and can be understated.',
+  'Unavailable axes or measurements (insufficient coverage, partial/one-sided scans or ambiguous faces) remain explicitly unevaluated; compliance is never inferred from missing evidence.',
+  'On columns whose cross-section is rotated relative to the world axes, horizontal band translation near face edges can understate lean by a small amount (about 8% on the short rotated regression fixture); review near-tolerance rotated columns and their reported confidence.'
 ];
 
 const AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -81,6 +92,15 @@ const AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 /* ---------- Settings and units ---------- */
 
 export function defaultInspectionSettings(overrides = {}) {
+  if (overrides && typeof overrides === 'object') {
+    for (const key of INSPECTION_TOLERANCE_KEYS) {
+      const v = overrides[key];
+      if (v === undefined || v === null) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+        throw new Error(`Invalid ${key}: tolerance must be a finite number greater than zero.`);
+      }
+    }
+  }
   const base = {
     toleranceMeters: 0.5 * INSPECTION_IN,
     minCoverage: 0.30,
@@ -112,6 +132,13 @@ export function defaultInspectionSettings(overrides = {}) {
     }
   }
   out.toleranceMeters = Math.max(1e-6, out.toleranceMeters);
+  for (const key of INSPECTION_TOLERANCE_KEYS) {
+    if (key === 'toleranceMeters') continue;
+    if (out[key] === undefined || out[key] === null) out[key] = out.toleranceMeters;
+    else if (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || out[key] <= 0) {
+      throw new Error(`Invalid ${key}: tolerance must be a finite number greater than zero.`);
+    }
+  }
   out.minCoverage = Math.max(0, Math.min(1, out.minCoverage));
   out.associationRadiusMeters = Math.max(1e-4, out.associationRadiusMeters);
   out.coverageRadiusMeters = Math.max(1e-4, out.coverageRadiusMeters);
@@ -198,7 +225,27 @@ export function inspectionMemberColorKey(member) {
   if (!member) return 'insufficient';
   const c = member.classification;
   if (c === 'within-tolerance') return 'acceptable';
-  if (c === 'outside-tolerance') return (member.stats?.median ?? 0) >= 0 ? 'positive' : 'negative';
+  if (c === 'outside-tolerance') {
+    const stats = member.stats || {};
+    if (stats.direction === 'positive') return 'positive';
+    if (stats.direction === 'negative') return 'negative';
+    if (stats.direction === 'mixed') {
+      const d = member.displacement;
+      let best = null;
+      if (d) {
+        for (const k of ['x', 'y', 'z']) {
+          const ax = d[k];
+          if (ax?.available && Number.isFinite(ax.meters) && Math.abs(ax.meters) > 1e-12) {
+            if (!best || Math.abs(ax.meters) > Math.abs(best.meters)) best = ax;
+          }
+        }
+      }
+      if (best) return best.meters >= 0 ? 'positive' : 'negative';
+      if (Number.isFinite(stats.mean) && Math.abs(stats.mean) > 1e-12) return stats.mean > 0 ? 'positive' : 'negative';
+      return 'ambiguous';
+    }
+    return (stats.median ?? 0) >= 0 ? 'positive' : 'negative';
+  }
   if (c === 'ambiguous-correspondence') return 'ambiguous';
   if (c === 'potentially-missing') return 'missing';
   if (c === 'unobserved') return 'unobserved';
@@ -1027,8 +1074,8 @@ function accumulateConfident(member, px, py, pz, qx, qy, qz, nx, ny, nz, signed,
   const ix = Math.floor((px - bmin[0]) / cell), iy = Math.floor((py - bmin[1]) / cell), iz = Math.floor((pz - bmin[2]) / cell);
   const key = (ix * 65536 + iy) * 65536 + iz;
   let c = acc.cells.get(key);
-  if (!c) { c = [0, 0, 0]; acc.cells.set(key, c); }
-  c[0]++; c[1] += signed; c[2] += signed * signed;
+  if (!c) { c = [0, 0, 0, 0]; acc.cells.set(key, c); }
+  c[0]++; c[1] += signed; c[2] += signed * signed; c[3] += Math.abs(signed);
   addNormalEquation(acc.normal, nx, ny, nz, signed);
   const axLong = member.axes.long, ctr = member.bounds.center;
   const t = (px - ctr[0]) * axLong[0] + (py - ctr[1]) * axLong[1] + (pz - ctr[2]) * axLong[2];
@@ -1047,8 +1094,13 @@ function accumulateAmbiguous(member, settings) {
 
 function computeStatsFromAcc(acc, toleranceMeters) {
   const means = [];
-  for (const c of acc.cells.values()) if (c[0] > 0) means.push(c[1] / c[0]);
+  const absMeans = [];
+  for (const c of acc.cells.values()) if (c[0] > 0) {
+    means.push(c[1] / c[0]);
+    absMeans.push(c[3] / c[0]);
+  }
   means.sort((a, b) => a - b);
+  absMeans.sort((a, b) => a - b);
   const count = means.length;
   let sum = 0, sq = 0;
   for (const v of means) { sum += v; sq += v * v; }
@@ -1058,17 +1110,25 @@ function computeStatsFromAcc(acc, toleranceMeters) {
   const p05 = percentileSorted(means, 0.05);
   const p95 = percentileSorted(means, 0.95);
   const min = count ? means[0] : 0, max = count ? means[count - 1] : 0;
-  const absSorted = means.map(v => Math.abs(v));
-  const p95Abs = percentileSorted(absSorted, 0.95);
-  const maxAbs = count ? Math.max(Math.abs(min), Math.abs(max)) : 0;
+  const p95Abs = percentileSorted(absMeans, 0.95);
+  const maxAbs = count ? absMeans[count - 1] : 0;
+  const meanAbs = count ? absMeans.reduce((a, b) => a + b, 0) / count : 0;
   let variance = 0;
   for (const v of means) variance += (v - mean) * (v - mean);
   const stddev = count ? Math.sqrt(variance / count) : 0;
+  const directionEps = Math.max(1e-9, p95Abs * 0.02);
+  let positiveCells = 0, negativeCells = 0;
+  for (const v of means) {
+    if (v > directionEps) positiveCells++;
+    else if (v < -directionEps) negativeCells++;
+  }
+  const direction = positiveCells && negativeCells ? 'mixed' : positiveCells ? 'positive' : negativeCells ? 'negative' : 'none';
   return {
     sampleCount: count,
     pointCount: acc.confidentCount,
     supportCells: acc.cells.size,
-    mean, median, rms, p05, p95, p95Abs, min, max, maxAbs, stddev,
+    mean, median, rms, p05, p95, p95Abs, meanAbs, min, max, maxAbs, stddev,
+    positiveCells, negativeCells, direction,
     toleranceMeters
   };
 }
@@ -1107,11 +1167,11 @@ function buildPlumbness(member, acc, settings, coverage) {
   const solT = solveNormalAccum(top.normal, minBand);
   if (!solB.available || !solT.available || bottom.count < minBand || top.count < minBand) {
     return {
-      available: false,
-      source: null,
-      leanMeters: null, extrapolatedTopOffsetMeters: null, topOffsetMeters: null, tiltDeg: null,
+      available: false, source: null, leanMeters: null, extrapolatedTopOffsetMeters: null, topOffsetMeters: null, tiltDeg: null,
       modelHeightMeters: height,
       bandEvidence: [bottom.count, top.count],
+      uncertaintyMeters: null,
+      confidence: { level: 'none', score: 0 },
       reason: 'Insufficient surface-normal evidence in upper and lower column bands.'
     };
   }
@@ -1121,6 +1181,8 @@ function buildPlumbness(member, acc, settings, coverage) {
     return {
       available: false, source: null, leanMeters: null, extrapolatedTopOffsetMeters: null, topOffsetMeters: null, tiltDeg: null,
       modelHeightMeters: height, bandEvidence: [bottom.count, top.count],
+      uncertaintyMeters: null,
+      confidence: { level: 'none', score: 0 },
       reason: 'Horizontal column displacement is not observable from the scanned surfaces.'
     };
   }
@@ -1129,18 +1191,36 @@ function buildPlumbness(member, acc, settings, coverage) {
   const tTop = top.sideCount >= minBand && top.count ? top.sideTSum / top.sideCount : top.count ? top.tSum / top.count : 0;
   const dt = tTop - tBottom;
   const slope = dt > 1e-6 ? leanMeters / dt : 0;
+  const extrapolatedTopOffsetMeters = slope * height;
+  const horizAxis = Math.abs(member.axes.mid[2]) <= Math.abs(member.axes.short[2]) ? member.axes.mid : member.axes.short;
+  const rotatedCrossSection = Math.min(Math.abs(horizAxis[0]), Math.abs(horizAxis[1])) > 0.15;
+  const dispersionTerm = Math.sqrt(((solB.dispersion || 0) ** 2) / Math.max(1, bottom.count) + ((solT.dispersion || 0) ** 2) / Math.max(1, top.count));
+  const samplingTerm = dt > 1e-6 ? dispersionTerm * height / dt * 2 : 0;
+  const rotatedTerm = rotatedCrossSection ? 0.10 * Math.abs(extrapolatedTopOffsetMeters) : 0;
+  const uncertaintyMeters = Math.hypot(samplingTerm, rotatedTerm);
+  const solveConfidence = clamp(Math.min(bottom.count, top.count) / Math.max(1, minBand * 4), 0, 1);
+  const confidenceScore = Math.round(clamp(solveConfidence * (rotatedCrossSection ? 0.65 : 1), 0, 1) * 1000) / 1000;
   return {
     available: true,
     source: 'surface-normal',
     leanMeters,
-    extrapolatedTopOffsetMeters: slope * height,
+    extrapolatedTopOffsetMeters,
     topOffsetMeters: [dx, dy],
     componentsAvailable: [dx != null, dy != null],
     modelHeightMeters: height,
     bandSeparationMeters: dt,
     slope,
     tiltDeg: Math.atan(slope) * 180 / Math.PI,
-    bandEvidence: [bottom.count, top.count]
+    bandEvidence: [bottom.count, top.count],
+    uncertaintyMeters,
+    rotatedCrossSection,
+    confidence: {
+      level: rotatedCrossSection ? 'medium' : confidenceScore >= 0.6 ? 'high' : confidenceScore >= 0.3 ? 'medium' : 'low',
+      score: confidenceScore,
+      note: rotatedCrossSection
+        ? 'Cross-section is rotated relative to world axes; band translations near face edges can understate lean by up to about 10%.'
+        : null
+    }
   };
 }
 
@@ -1214,6 +1294,157 @@ function sampleSurfacePoints(member, settings, pointGrid) {
   return { sampleCount: n, supportedSamples: supported, fraction: supported / n, byOrientation: ori };
 }
 
+/* ---------- Measurement-specific tolerance criteria ---------- */
+
+function criteriaVerdict({ applicable = true, available, reliable, passes }) {
+  if (!applicable) return 'not-applicable';
+  if (!available) return 'unevaluated';
+  if (!reliable) return 'unevaluated';
+  return passes ? 'pass' : 'fail';
+}
+
+export function buildMemberCriteria({ category, stats, elevation, plumbness, displacement, reliable, settings, unavailableReason = null }) {
+  const surfaceAvailable = Boolean(stats && stats.sampleCount > 0);
+  const surfaceTol = settings.surfaceToleranceMeters;
+  const surfaceMedian = surfaceAvailable ? stats.median : null;
+  const surfaceP95Abs = surfaceAvailable ? stats.p95Abs : null;
+  const surfaceMeasured = surfaceAvailable ? Math.max(Math.abs(stats.median), stats.p95Abs) : null;
+  const surfacePasses = surfaceAvailable && stats.p95Abs <= surfaceTol && Math.abs(stats.median) <= surfaceTol;
+  const surfaceDeviation = {
+    key: 'surfaceDeviation',
+    label: 'Surface deviation',
+    applicable: true,
+    available: surfaceAvailable,
+    evaluated: Boolean(reliable && surfaceAvailable),
+    measuredMeters: surfaceMeasured,
+    p95AbsMeters: surfaceP95Abs,
+    medianMeters: surfaceMedian,
+    toleranceMeters: surfaceTol,
+    verdict: criteriaVerdict({ available: surfaceAvailable, reliable, passes: surfacePasses }),
+    reason: uncoveredReason(unavailableReason, surfaceAvailable, reliable,
+      surfacePasses
+        ? `95th percentile |deviation| ${formatInspectionLength(surfaceP95Abs, 'in')} and median ${formatInspectionLength(surfaceMedian, 'in')} are within surface tolerance ${formatInspectionLength(surfaceTol, 'in')}.`
+        : `Surface deviation exceeds tolerance: p95 |deviation| ${formatInspectionLength(surfaceP95Abs, 'in')}, median ${formatInspectionLength(surfaceMedian, 'in')}, tolerance ${formatInspectionLength(surfaceTol, 'in')}.`)
+  };
+
+  const beamApplicable = category === 'beam';
+  const elevAvailable = Boolean(elevation?.available && Number.isFinite(elevation.deltaZMeters));
+  const elevTol = settings.elevationToleranceMeters;
+  const elevMeasured = elevAvailable ? Math.abs(elevation.deltaZMeters) : null;
+  const elevPasses = elevAvailable && elevMeasured <= elevTol;
+  const beamElevation = {
+    key: 'beamElevation',
+    label: 'Beam elevation',
+    applicable: beamApplicable,
+    available: elevAvailable,
+    evaluated: Boolean(beamApplicable && elevAvailable && reliable),
+    measuredMeters: elevMeasured,
+    signedMeters: elevAvailable ? elevation.deltaZMeters : null,
+    toleranceMeters: elevTol,
+    source: elevation?.source ?? null,
+    verdict: criteriaVerdict({ applicable: beamApplicable, available: elevAvailable, reliable, passes: elevPasses }),
+    reason: !beamApplicable
+      ? 'Not applicable to this member category.'
+      : uncoveredReason(unavailableReason, elevAvailable, reliable,
+        elevPasses
+          ? `Elevation ${formatInspectionLength(elevation?.deltaZMeters, 'in')} is within tolerance ${formatInspectionLength(elevTol, 'in')}.`
+          : `Elevation ${formatInspectionLength(elevation?.deltaZMeters, 'in')} exceeds tolerance ${formatInspectionLength(elevTol, 'in')}.`)
+  };
+
+  const colApplicable = category === 'column';
+  const plumbAvailable = Boolean(plumbness?.available && Number.isFinite(plumbness.extrapolatedTopOffsetMeters));
+  const plumbTol = settings.plumbnessToleranceMeters;
+  const plumbMeasured = plumbAvailable ? Math.abs(plumbness.extrapolatedTopOffsetMeters) : null;
+  const plumbPasses = plumbAvailable && plumbMeasured <= plumbTol;
+  const columnPlumbness = {
+    key: 'columnPlumbness',
+    label: 'Column plumbness',
+    applicable: colApplicable,
+    available: plumbAvailable,
+    evaluated: Boolean(colApplicable && plumbAvailable && reliable),
+    measuredMeters: plumbMeasured,
+    signedMeters: plumbAvailable ? plumbness.extrapolatedTopOffsetMeters : null,
+    toleranceMeters: plumbTol,
+    source: plumbness?.source ?? null,
+    uncertaintyMeters: plumbness?.uncertaintyMeters ?? null,
+    confidence: plumbness?.confidence ?? null,
+    verdict: criteriaVerdict({ applicable: colApplicable, available: plumbAvailable, reliable, passes: plumbPasses }),
+    reason: !colApplicable
+      ? 'Not applicable to this member category.'
+      : uncoveredReason(unavailableReason, plumbAvailable, reliable,
+        plumbPasses
+          ? `Plumbness ${formatInspectionLength(plumbMeasured, 'in')} is within tolerance ${formatInspectionLength(plumbTol, 'in')}.`
+          : `Plumbness ${formatInspectionLength(plumbMeasured, 'in')} exceeds tolerance ${formatInspectionLength(plumbTol, 'in')}.`)
+  };
+
+  const dispTol = settings.displacementToleranceMeters;
+  const axes = {};
+  let anyAxis = false, allPass = true, worstAbs = 0, worstAxis = null, worstSigned = null;
+  for (const axis of ['x', 'y', 'z']) {
+    const ax = displacement?.[axis];
+    const available = Boolean(ax?.available && Number.isFinite(ax.meters));
+    if (available) {
+      anyAxis = true;
+      const abs = Math.abs(ax.meters);
+      if (abs > worstAbs) { worstAbs = abs; worstAxis = axis; worstSigned = ax.meters; }
+      if (abs > dispTol) allPass = false;
+    }
+    axes[axis] = {
+      axis,
+      available,
+      evaluated: Boolean(available && reliable),
+      meters: available ? ax.meters : null,
+      absMeters: available ? Math.abs(ax.meters) : null,
+      toleranceMeters: dispTol,
+      exceeds: available ? Math.abs(ax.meters) > dispTol : null,
+      verdict: available && reliable ? (Math.abs(ax.meters) > dispTol ? 'fail' : 'pass') : 'unevaluated',
+      reason: available ? undefined : (ax?.reason || 'Insufficient independent surface-normal evidence along this axis.')
+    };
+  }
+  const dispPasses = anyAxis && allPass;
+  const directionalDisplacement = {
+    key: 'directionalDisplacement',
+    label: 'Directional displacement',
+    applicable: true,
+    available: anyAxis,
+    evaluated: Boolean(anyAxis && reliable),
+    measuredMeters: anyAxis ? worstAbs : null,
+    signedMeters: anyAxis ? worstSigned : null,
+    worstAxis,
+    toleranceMeters: dispTol,
+    axes,
+    observableAxes: displacement?.observableAxes ? displacement.observableAxes.slice() : [false, false, false],
+    verdict: criteriaVerdict({ available: anyAxis, reliable, passes: dispPasses }),
+    reason: uncoveredReason(unavailableReason, anyAxis, reliable,
+      dispPasses
+        ? `Largest observable axis displacement ${formatInspectionLength(worstAbs, 'in')} is within tolerance ${formatInspectionLength(dispTol, 'in')}.`
+        : `Directional displacement on ${worstAxis || 'an observable axis'} ${formatInspectionLength(worstSigned, 'in')} exceeds tolerance ${formatInspectionLength(dispTol, 'in')}.`)
+  };
+
+  return {
+    surfaceDeviation,
+    beamElevation,
+    columnPlumbness,
+    directionalDisplacement,
+    overall: {
+      evaluated: reliable,
+      verdict: reliable
+        ? (surfaceDeviation.verdict === 'fail' || beamElevation.verdict === 'fail' || columnPlumbness.verdict === 'fail' || directionalDisplacement.verdict === 'fail' ? 'fail' : 'pass')
+        : 'unevaluated',
+      failing: reliable
+        ? [surfaceDeviation, beamElevation, columnPlumbness, directionalDisplacement].filter(c => c.verdict === 'fail').map(c => c.key)
+        : []
+    }
+  };
+}
+
+function uncoveredReason(unavailableReason, available, reliable, evaluatedReason) {
+  if (unavailableReason) return unavailableReason;
+  if (!available) return 'No reliable evidence for this measurement; left unevaluated.';
+  if (!reliable) return 'Member coverage, support or correspondence does not support a reliable verdict; left unevaluated.';
+  return evaluatedReason;
+}
+
 /* ---------- Main entry point ---------- */
 
 export function runInspection(input, options = {}) {
@@ -1229,6 +1460,7 @@ export function runInspection(input, options = {}) {
   const alignmentMatrix = Array.isArray(cloud.transform) || ArrayBuffer.isView(cloud.transform)
     ? Array.from(cloud.transform).map(Number)
     : [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const alignmentMeta = input?.alignment && typeof input.alignment === 'object' ? input.alignment : {};
   const modelScale = Number.isFinite(model.unitScale) ? model.unitScale : 1;
   const cloudScale = Number.isFinite(cloud.unitScale) ? cloud.unitScale : 1;
 
@@ -1250,11 +1482,23 @@ export function runInspection(input, options = {}) {
       fingerprint: cloud.fingerprint || null,
       unitScale: cloudScale,
       pointCount: Number.isFinite(cloud.pointCount) ? cloud.pointCount : null,
-      totalPoints: Number.isFinite(cloud.totalPoints) ? cloud.totalPoints : null
+      totalPoints: Number.isFinite(cloud.totalPoints) ? cloud.totalPoints : null,
+      sampling: cloud.sampling && typeof cloud.sampling === 'object' ? { ...cloud.sampling } : null
     },
-    alignment: { matrix: alignmentMatrix },
+    alignment: {
+      matrix: alignmentMatrix,
+      method: alignmentMeta.method ?? null,
+      committed: alignmentMeta.committed === true,
+      state: alignmentMeta.state ?? null,
+      updatedAt: alignmentMeta.updatedAt ?? null,
+      snapshotAt: alignmentMeta.snapshotAt ?? null
+    },
     config: {
       toleranceMeters: settings.toleranceMeters,
+      surfaceToleranceMeters: settings.surfaceToleranceMeters,
+      elevationToleranceMeters: settings.elevationToleranceMeters,
+      plumbnessToleranceMeters: settings.plumbnessToleranceMeters,
+      displacementToleranceMeters: settings.displacementToleranceMeters,
       minCoverage: settings.minCoverage,
       minSupportPoints: settings.minSupportPoints,
       minSupportCells: settings.minSupportCells,
@@ -1341,7 +1585,7 @@ export function runInspection(input, options = {}) {
   const candMembers = new Array(512);
   const hit = { sq: 0, qx: 0, qy: 0, qz: 0, u: 0, v: 0, w: 0, nx: 0, ny: 0, nz: 0, tri: -1 };
   const progressEvery = settings.progressEveryPoints;
-  const seedTolerance = settings.toleranceMeters;
+  const seedTolerance = settings.surfaceToleranceMeters;
   for (let j = 0; j < count; j++) {
     if ((j & (progressEvery - 1)) === 0) {
       if (shouldCancel()) return cancelledResult(buildResult, settings, model, cloud, alignmentMatrix, t0, warnings);
@@ -1407,15 +1651,15 @@ export function runInspection(input, options = {}) {
     }
     const m = members[mi];
     if (m.excluded) {
-      membersOut.push(memberNotInspected(m, 'Excluded or hidden member.'));
+      membersOut.push(memberNotInspected(m, 'Excluded or hidden member.', settings));
       continue;
     }
     if (!m.bvh) {
-      membersOut.push(memberNotInspected(m, 'Member has no inspectable surface triangles.'));
+      membersOut.push(memberNotInspected(m, 'Member has no inspectable surface triangles.', settings));
       continue;
     }
     const acc = m.acc || ensureAcc(m, settings);
-    const stats = computeStatsFromAcc(acc, settings.toleranceMeters);
+    const stats = computeStatsFromAcc(acc, settings.surfaceToleranceMeters);
     const coverageRaw = sampleSurfacePoints(m, settings, pointGrid);
     const coverage = {
       fraction: coverageRaw.fraction,
@@ -1440,7 +1684,13 @@ export function runInspection(input, options = {}) {
     let classification, reason;
     const enoughSupport = acc.confidentCount >= settings.minSupportPoints && acc.cells.size >= settings.minSupportCells;
     const enoughCoverage = coverage.fraction >= settings.minCoverage;
-    if (acc.ambiguousCount >= settings.minSupportPoints && ambigRatio >= settings.ambiguityRatioThreshold) {
+    const ambiguousDominant = acc.ambiguousCount >= settings.minSupportPoints && ambigRatio >= settings.ambiguityRatioThreshold;
+    const reliable = !ambiguousDominant && enoughSupport && enoughCoverage;
+    const criteria = buildMemberCriteria({
+      category: m.category, stats, elevation, plumbness, displacement, reliable, settings,
+      unavailableReason: ambiguousDominant ? 'Ambiguous correspondence prevents a reliable measurement verdict.' : null
+    });
+    if (ambiguousDominant) {
       classification = 'ambiguous-correspondence';
       reason = `${Math.round(ambigRatio * 100)}% of nearby scan evidence could match multiple surfaces.`;
     } else if (!enoughSupport || !enoughCoverage) {
@@ -1459,13 +1709,15 @@ export function runInspection(input, options = {}) {
           : `Support ${acc.confidentCount} points in ${acc.cells.size} spatial cells is below the minimum (${settings.minSupportPoints} points / ${settings.minSupportCells} cells).`;
       }
     } else {
-      const outside = stats.p95Abs > settings.toleranceMeters || Math.abs(stats.median) > settings.toleranceMeters;
+      const failing = criteria.overall.failing.map(k => criteria[k]);
+      const outside = failing.length > 0;
       classification = outside ? 'outside-tolerance' : 'within-tolerance';
       reason = outside
-        ? `Median ${formatInspectionLength(stats.median, 'in')} / 95th percentile |deviation| ${formatInspectionLength(stats.p95Abs, 'in')} exceeds tolerance ${formatInspectionLength(settings.toleranceMeters, 'in')}.`
-        : `Within tolerance: median ${formatInspectionLength(stats.median, 'in')}, 95th percentile |deviation| ${formatInspectionLength(stats.p95Abs, 'in')}.`;
+        ? failing.map(c => `${c.label}: measured ${formatInspectionLength(c.measuredMeters, 'in')} exceeds tolerance ${formatInspectionLength(c.toleranceMeters, 'in')}`).join('; ') + '.'
+        : `Within tolerance: all evaluated applicable measurements are within their tolerance (surface p95 |deviation| ${formatInspectionLength(stats.p95Abs, 'in')}, median ${formatInspectionLength(stats.median, 'in')}).`;
     }
-    const confidence = computeConfidence({ coverage: coverage.fraction, supportPoints: acc.confidentCount, supportCells: acc.cells.size, ambigRatio, classification, settings });
+    const confidenceCap = plumbness?.available && plumbness.rotatedCrossSection ? 'medium' : null;
+    const confidence = computeConfidence({ coverage: coverage.fraction, supportPoints: acc.confidentCount, supportCells: acc.cells.size, ambigRatio, classification, settings, cap: confidenceCap });
     membersOut.push({
       id: m.id,
       elementId: m.elementId,
@@ -1484,6 +1736,7 @@ export function runInspection(input, options = {}) {
       reason,
       confidence,
       ambiguous: ambiguity,
+      criteria,
       stats,
       displacement,
       elevation,
@@ -1516,11 +1769,18 @@ export function runInspection(input, options = {}) {
     totals,
     pointResults,
     sampling: {
+      algorithmVersion: INSPECTION_SAMPLING_ALGORITHM_VERSION,
+      seed: settings.sampleSeed,
+      inspectionPointBudget: settings.maxAnalysisPoints,
+      importAlgorithmVersion: cloud.sampling?.algorithmVersion ?? null,
+      importSeed: cloud.sampling?.seed ?? null,
+      importPointBudget: cloud.sampling?.importPointBudget ?? null,
+      retainedPointCount: cloud.sampling?.retainedPointCount ?? (Number.isFinite(cloud.pointCount) ? cloud.pointCount : rawCount),
+      totalPointCount: cloud.sampling?.totalPointCount ?? (Number.isFinite(cloud.totalPoints) ? cloud.totalPoints : cloud.pointCount ?? null),
       inputPointCount: Number.isFinite(cloud.pointCount) ? cloud.pointCount : rawCount,
       analyzedPointCount: count,
       prefiltered: Boolean(sourceIndicesInput),
       spatiallySubsampled: sampleSelection.sampled,
-      seed: settings.sampleSeed,
       maxAnalysisPoints: settings.maxAnalysisPoints
     },
     timing: { totalMs: elapsed(t0) }
@@ -1543,7 +1803,12 @@ function cancelledResult(buildResult, settings, model, cloud, alignmentMatrix, t
   });
 }
 
-function memberNotInspected(member, reason) {
+function memberNotInspected(member, reason, settings) {
+  const s = settings || defaultInspectionSettings();
+  const criteria = buildMemberCriteria({
+    category: member.category, stats: null, elevation: null, plumbness: null, displacement: null,
+    reliable: false, settings: s, unavailableReason: reason
+  });
   return {
     id: member.id,
     elementId: member.elementId,
@@ -1562,6 +1827,7 @@ function memberNotInspected(member, reason) {
     reason,
     confidence: { level: 'none', score: 0 },
     ambiguous: { count: 0, ratio: 0, marginMeters: null },
+    criteria,
     stats: null,
     displacement: null,
     elevation: null,
@@ -1578,14 +1844,18 @@ function memberNotInspected(member, reason) {
   };
 }
 
-function computeConfidence({ coverage, supportPoints, supportCells, ambigRatio, classification, settings }) {
+function computeConfidence({ coverage, supportPoints, supportCells, ambigRatio, classification, settings, cap = null }) {
   if (classification === 'not-inspected') return { level: 'none', score: 0 };
   if (classification === 'unobserved') return { level: 'low', score: 0 };
   const supportFactor = clamp(supportPoints / Math.max(1, settings.minSupportPoints * 4), 0, 1);
   const cellFactor = clamp(supportCells / Math.max(1, settings.minSupportCells * 4), 0, 1);
   const ambiguityFactor = clamp(1 - ambigRatio, 0, 1);
   const score = clamp(coverage * (0.4 + 0.3 * supportFactor + 0.3 * cellFactor) * ambiguityFactor, 0, 1);
-  const level = score >= 0.75 && coverage >= 0.7 ? 'high' : score >= 0.4 ? 'medium' : 'low';
+  let level = score >= 0.75 && coverage >= 0.7 ? 'high' : score >= 0.4 ? 'medium' : 'low';
+  if (cap) {
+    const rank = { none: 0, low: 1, medium: 2, high: 3 };
+    if (rank[level] > rank[cap]) level = cap;
+  }
   return { level, score: Math.round(score * 1000) / 1000 };
 }
 
@@ -1635,7 +1905,14 @@ export function summarizeInspectionReport(report) {
     generatedAt: report.generatedAt || null,
     model: report.model ? { name: report.model.name, fingerprint: report.model.fingerprint, units: report.model.units, origin: report.model.origin } : null,
     cloud: report.cloud ? { name: report.cloud.name, fingerprint: report.cloud.fingerprint, units: report.cloud.units, origin: report.cloud.origin, analyzedPointCount: report.sampling?.analyzedPointCount ?? null } : null,
-    alignment: report.alignment ? { matrix: report.alignment.matrix } : null,
+    alignment: report.alignment ? {
+      matrix: report.alignment.matrix,
+      method: report.alignment.method ?? null,
+      committed: report.alignment.committed === true,
+      state: report.alignment.state ?? null,
+      updatedAt: report.alignment.updatedAt ?? null,
+      snapshotAt: report.alignment.snapshotAt ?? null
+    } : null,
     config: report.config,
     sampling: report.sampling || null,
     totals: report.totals,
@@ -1645,7 +1922,28 @@ export function summarizeInspectionReport(report) {
   };
 }
 
+export function validateInspectionReportForExport(report) {
+  if (!report || typeof report !== 'object') throw new Error('No inspection report to export.');
+  if (report.status !== 'complete') throw new Error(`Cannot export inspection report with status "${report.status}".`);
+  if (report.stale === true || report.invalidated === true) throw new Error('Cannot export stale inspection results. Run inspection again.');
+  const cfg = report.config || {};
+  for (const key of INSPECTION_TOLERANCE_KEYS) {
+    const v = cfg[key];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) throw new Error(`Cannot export inspection report with invalid ${key}.`);
+  }
+  if (typeof cfg.minCoverage !== 'number' || !Number.isFinite(cfg.minCoverage) || cfg.minCoverage < 0 || cfg.minCoverage > 1) {
+    throw new Error('Cannot export inspection report with invalid minCoverage.');
+  }
+  if (!Number.isFinite(cfg.minSupportPoints) || cfg.minSupportPoints < 1) throw new Error('Cannot export inspection report with invalid minSupportPoints.');
+  const matrix = report.alignment?.matrix;
+  if (!Array.isArray(matrix) && !ArrayBuffer.isView(matrix)) throw new Error('Cannot export inspection report without a valid alignment matrix.');
+  if (matrix.length !== 16 || Array.from(matrix).some(v => !Number.isFinite(Number(v)))) throw new Error('Cannot export inspection report with an invalid alignment matrix.');
+  if (!Array.isArray(report.members)) throw new Error('Cannot export inspection report without member results.');
+  return report;
+}
+
 export function exportInspectionJson(report) {
+  validateInspectionReportForExport(report);
   const payload = { ...report, exportedAt: new Date().toISOString() };
   return JSON.stringify(payload, null, 2);
 }
@@ -1658,17 +1956,23 @@ function csvCell(v) {
 }
 
 export function exportInspectionCsv(report) {
-  if (!report) return '';
+  validateInspectionReportForExport(report);
   const cfg = report.config || {};
   const header = [
     'member_id', 'element_id', 'express_id', 'guid', 'mark', 'name', 'section', 'type', 'category',
     'classification', 'classification_label', 'reason', 'point_count', 'support_cells', 'coverage_fraction',
     'confidence_level', 'confidence_score', 'ambiguous_point_count', 'ambiguous_ratio',
-    'mean_m', 'median_m', 'rms_m', 'p05_m', 'p95_m', 'p95_abs_m', 'min_m', 'max_m', 'max_abs_m', 'stddev_m',
+    'mean_m', 'median_m', 'rms_m', 'p05_m', 'p95_m', 'p95_abs_m', 'mean_abs_m', 'min_m', 'max_m', 'max_abs_m', 'stddev_m',
     'displacement_x_m', 'displacement_y_m', 'displacement_z_m',
     'displacement_x_available', 'displacement_y_available', 'displacement_z_available',
-    'elevation_delta_z_m', 'elevation_available', 'plumb_lean_m', 'plumb_extrapolated_top_offset_m', 'plumb_tilt_deg', 'plumb_available',
+    'elevation_delta_z_m', 'elevation_available', 'plumb_lean_m', 'plumb_extrapolated_top_offset_m', 'plumb_tilt_deg', 'plumb_available', 'plumb_uncertainty_m', 'plumb_confidence_level',
+    'surface_criterion_available', 'surface_criterion_evaluated', 'surface_criterion_measured_m', 'surface_criterion_tolerance_m', 'surface_criterion_verdict',
+    'elevation_criterion_applicable', 'elevation_criterion_available', 'elevation_criterion_evaluated', 'elevation_criterion_measured_m', 'elevation_criterion_tolerance_m', 'elevation_criterion_verdict',
+    'plumbness_criterion_applicable', 'plumbness_criterion_available', 'plumbness_criterion_evaluated', 'plumbness_criterion_measured_m', 'plumbness_criterion_tolerance_m', 'plumbness_criterion_verdict',
+    'displacement_criterion_available', 'displacement_criterion_evaluated', 'displacement_criterion_measured_m', 'displacement_criterion_tolerance_m', 'displacement_criterion_verdict',
+    'criteria_json',
     'model_fingerprint', 'scan_fingerprint', 'alignment_matrix', 'tolerance_m', 'tolerance_in',
+    'surface_tolerance_m', 'elevation_tolerance_m', 'plumbness_tolerance_m', 'displacement_tolerance_m',
     'min_coverage', 'min_support_points', 'min_support_cells', 'association_radius_m', 'coverage_radius_m',
     'ambiguity_margin_m', 'algorithm_version', 'schema', 'sampling_config', 'limitations'
   ];
@@ -1683,26 +1987,44 @@ export function exportInspectionCsv(report) {
     spatiallySubsampled: report.sampling.spatiallySubsampled,
     seed: report.sampling.seed,
     maxAnalysisPoints: report.sampling.maxAnalysisPoints,
+    algorithmVersion: report.sampling.algorithmVersion,
+    inspectionPointBudget: report.sampling.inspectionPointBudget,
+    importAlgorithmVersion: report.sampling.importAlgorithmVersion,
+    importSeed: report.sampling.importSeed,
+    importPointBudget: report.sampling.importPointBudget,
+    retainedPointCount: report.sampling.retainedPointCount,
+    totalPointCount: report.sampling.totalPointCount,
     densityCellMeters: cfg.densityCellMeters,
     coverageSampleSpacingMeters: cfg.coverageSampleSpacingMeters
   }) : '';
   const limits = (report.limitations || []).join(' | ');
+  const crit = (m, key) => m.criteria?.[key] || {};
   for (const m of report.members || []) {
     const s = m.stats || {};
     const d = m.displacement || {};
     const e = m.elevation || {};
     const p = m.plumbness || {};
+    const sc = crit(m, 'surfaceDeviation');
+    const ec = crit(m, 'beamElevation');
+    const pc = crit(m, 'columnPlumbness');
+    const dc = crit(m, 'directionalDisplacement');
     rows.push([
       m.id, m.elementId, m.expressId, m.guid, m.mark, m.name, m.section, m.type, m.category,
       m.classification, m.classificationLabel, m.reason,
       s.pointCount ?? '', s.supportCells ?? '', m.coverage ? m.coverage.fraction : '',
       m.confidence?.level, m.confidence?.score,
       m.ambiguous?.count ?? '', m.ambiguous?.ratio ?? '',
-      s.mean ?? '', s.median ?? '', s.rms ?? '', s.p05 ?? '', s.p95 ?? '', s.p95Abs ?? '', s.min ?? '', s.max ?? '', s.maxAbs ?? '', s.stddev ?? '',
+      s.mean ?? '', s.median ?? '', s.rms ?? '', s.p05 ?? '', s.p95 ?? '', s.p95Abs ?? '', s.meanAbs ?? '', s.min ?? '', s.max ?? '', s.maxAbs ?? '', s.stddev ?? '',
       d.x?.meters ?? '', d.y?.meters ?? '', d.z?.meters ?? '',
       d.x?.available ?? '', d.y?.available ?? '', d.z?.available ?? '',
-      e.deltaZMeters ?? '', e.available ?? '', p.leanMeters ?? '', p.extrapolatedTopOffsetMeters ?? '', p.tiltDeg ?? '', p.available ?? '',
+      e.deltaZMeters ?? '', e.available ?? '', p.leanMeters ?? '', p.extrapolatedTopOffsetMeters ?? '', p.tiltDeg ?? '', p.available ?? '', p.uncertaintyMeters ?? '', p.confidence?.level ?? '',
+      sc.available ?? '', sc.evaluated ?? '', sc.measuredMeters ?? '', sc.toleranceMeters ?? '', sc.verdict ?? '',
+      ec.applicable ?? '', ec.available ?? '', ec.evaluated ?? '', ec.measuredMeters ?? '', ec.toleranceMeters ?? '', ec.verdict ?? '',
+      pc.applicable ?? '', pc.available ?? '', pc.evaluated ?? '', pc.measuredMeters ?? '', pc.toleranceMeters ?? '', pc.verdict ?? '',
+      dc.available ?? '', dc.evaluated ?? '', dc.measuredMeters ?? '', dc.toleranceMeters ?? '', dc.verdict ?? '',
+      m.criteria ? JSON.stringify(m.criteria) : '',
       modelFp, cloudFp, align, cfg.toleranceMeters ?? '', (cfg.toleranceMeters ?? 0) / INSPECTION_IN,
+      cfg.surfaceToleranceMeters ?? '', cfg.elevationToleranceMeters ?? '', cfg.plumbnessToleranceMeters ?? '', cfg.displacementToleranceMeters ?? '',
       cfg.minCoverage ?? '', cfg.minSupportPoints ?? '', cfg.minSupportCells ?? '', cfg.associationRadiusMeters ?? '', cfg.coverageRadiusMeters ?? '',
       cfg.ambiguityMarginMeters ?? '', report.algorithmVersion, report.schema, sampling, limits
     ].map(csvCell).join(','));

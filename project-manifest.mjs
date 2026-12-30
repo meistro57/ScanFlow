@@ -121,7 +121,8 @@ function buildAutoFoundationSummary(af) {
 }
 
 const INSPECTION_SETTING_KEYS = [
-  'toleranceMeters', 'minCoverage', 'minSupportPoints', 'minSupportCells',
+  'toleranceMeters', 'surfaceToleranceMeters', 'elevationToleranceMeters', 'plumbnessToleranceMeters', 'displacementToleranceMeters',
+  'minCoverage', 'minSupportPoints', 'minSupportCells',
   'associationRadiusMeters', 'coverageRadiusMeters', 'observationRadiusMeters',
   'ambiguityMarginMeters', 'ambiguityRatioThreshold', 'normalAlignThreshold',
   'minAxisEvidence', 'densityCellMeters', 'coverageSampleSpacingMeters',
@@ -164,7 +165,14 @@ function buildStructuralInspectionPayload(si) {
         fingerprint: buildIdentity(s.cloud.fingerprint),
         analyzedPointCount: Number.isFinite(s.cloud.analyzedPointCount) ? s.cloud.analyzedPointCount : null
       } : null,
-      alignment: s.alignment && isFiniteTuple(s.alignment.matrix, 16) ? { matrix: s.alignment.matrix.slice() } : null,
+      alignment: s.alignment && isFiniteTuple(s.alignment.matrix, 16) ? {
+        matrix: s.alignment.matrix.slice(),
+        method: cleanString(s.alignment.method, 64),
+        committed: s.alignment.committed === true,
+        state: cleanString(s.alignment.state, 32),
+        updatedAt: cleanString(s.alignment.updatedAt, 40),
+        snapshotAt: cleanString(s.alignment.snapshotAt, 40)
+      } : null,
       config: finiteNumberMap(s.config, INSPECTION_SETTING_KEYS),
       sampling: s.sampling && typeof s.sampling === 'object' ? {
         inputPointCount: Number.isFinite(s.sampling.inputPointCount) ? s.sampling.inputPointCount : null,
@@ -172,7 +180,14 @@ function buildStructuralInspectionPayload(si) {
         prefiltered: Boolean(s.sampling.prefiltered),
         spatiallySubsampled: Boolean(s.sampling.spatiallySubsampled),
         seed: Number.isFinite(s.sampling.seed) ? s.sampling.seed : null,
-        maxAnalysisPoints: Number.isFinite(s.sampling.maxAnalysisPoints) ? s.sampling.maxAnalysisPoints : null
+        maxAnalysisPoints: Number.isFinite(s.sampling.maxAnalysisPoints) ? s.sampling.maxAnalysisPoints : null,
+        algorithmVersion: cleanString(s.sampling.algorithmVersion, 32),
+        inspectionPointBudget: Number.isFinite(s.sampling.inspectionPointBudget) ? s.sampling.inspectionPointBudget : null,
+        importAlgorithmVersion: cleanString(s.sampling.importAlgorithmVersion, 32),
+        importSeed: Number.isFinite(s.sampling.importSeed) ? s.sampling.importSeed : null,
+        importPointBudget: Number.isFinite(s.sampling.importPointBudget) ? s.sampling.importPointBudget : null,
+        retainedPointCount: Number.isFinite(s.sampling.retainedPointCount) ? s.sampling.retainedPointCount : null,
+        totalPointCount: Number.isFinite(s.sampling.totalPointCount) ? s.sampling.totalPointCount : null
       } : null,
       totals: s.totals ? {
         memberCount: Number.isFinite(s.totals.memberCount) ? s.totals.memberCount : null,
